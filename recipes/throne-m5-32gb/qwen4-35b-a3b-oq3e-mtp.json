@@ -1,0 +1,24 @@
+{
+  "model_repo": "mlx-community/Qwen4-35B-A3B-oQ3e-mtp",
+  "engine": "oMLX",
+  "engine_version": "0.8.6rc1",
+  "node": "throne",
+  "hardware": "Apple M5 (10c GPU, 32 GB unified, 153 GB/s)",
+  "model_settings": {
+    "model_alias": "qwen4",
+    "max_context_window": 65536,
+    "max_tokens": 32768,
+    "temperature": 1.0,
+    "top_p": 0.95,
+    "top_k": 20,
+    "enable_thinking": true,
+    "thinking_budget_enabled": true,
+    "thinking_budget_tokens": 8192,
+    "qwen4_ple_ssd_offload": true,
+    "mtp_enabled": true,
+    "turboquant_kv_enabled": true,
+    "turboquant_kv_scheme": "affine8",
+    "turboquant_kv_bits": 8,
+    "trust_remote_code": true
+  }
+}
