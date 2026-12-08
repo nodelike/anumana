@@ -29,7 +29,7 @@ from .config import (
     WAVE_PROFILES,
     default_budget_for_wave,
 )
-from .eval_runner import render_comparison_markdown, run_eval_suite
+from .eval_runner import build_comparison_summary, render_comparison_markdown, run_eval_suite
 from .export_parquet import ParquetDependencyError, export_dataset
 from .prompts import build_wave_requests
 from .schemas import validate_qa_critic
@@ -467,18 +467,78 @@ def cmd_export(args: argparse.Namespace) -> int:
     return 0
 
 
+def _resolve_baseline_index(reports: list[dict[str, Any]], baseline_arg: str | None) -> int:
+    if baseline_arg is None:
+        return 0
+    raw = baseline_arg.strip()
+    if raw.isdigit():
+        idx = int(raw)
+        if 0 <= idx < len(reports):
+            return idx
+        raise ValueError(f"--baseline index {idx} out of range (0..{len(reports) - 1})")
+    for idx, rep in enumerate(reports):
+        if str(rep.get("label") or "") == raw or str(rep.get("model") or "") == raw:
+            return idx
+    raise ValueError(f"--baseline {baseline_arg!r} did not match any report label or model")
+
+
+def cmd_compare(args: argparse.Namespace) -> int:
+    reports = [json.loads(Path(p).read_text(encoding="utf-8")) for p in args.reports]
+    try:
+        base_idx = _resolve_baseline_index(reports, args.baseline)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+    summary = build_comparison_summary(reports, baseline_index=base_idx)
+    md = render_comparison_markdown(reports, baseline_index=base_idx)
+
+    if args.out_md:
+        out_md = Path(args.out_md)
+        out_md.parent.mkdir(parents=True, exist_ok=True)
+        out_md.write_text(md, encoding="utf-8")
+    if args.out_json:
+        out_json = Path(args.out_json)
+        out_json.parent.mkdir(parents=True, exist_ok=True)
+        out_json.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+
+    print(md, end="")
+    return 0
+
+
 def cmd_eval(args: argparse.Namespace) -> int:
     if args.compare:
         reports = [json.loads(Path(p).read_text(encoding="utf-8")) for p in args.compare]
         md = render_comparison_markdown(reports)
         if args.out_md:
-            Path(args.out_md).write_text(md, encoding="utf-8")
-        print(md)
+            out_md = Path(args.out_md)
+            out_md.parent.mkdir(parents=True, exist_ok=True)
+            out_md.write_text(md, encoding="utf-8")
+        print(md, end="")
         return 0
 
     if not args.dataset or not args.base_url or not args.model:
         print("ERROR: --dataset, --base-url, and --model are required unless --compare is used.", file=sys.stderr)
         return 2
+
+    if args.concurrency < 1:
+        print("ERROR: --concurrency must be >= 1.", file=sys.stderr)
+        return 2
+    if args.max_tokens is not None and args.max_tokens < 1:
+        print("ERROR: --max-tokens must be >= 1 when specified.", file=sys.stderr)
+        return 2
+
+    extra_body: dict[str, Any] | None = None
+    if args.extra_body_json:
+        try:
+            parsed_extra = json.loads(args.extra_body_json)
+        except json.JSONDecodeError as exc:
+            print(f"ERROR: --extra-body-json is not valid JSON: {exc}", file=sys.stderr)
+            return 2
+        if not isinstance(parsed_extra, dict):
+            print("ERROR: --extra-body-json must decode to a JSON object.", file=sys.stderr)
+            return 2
+        extra_body = parsed_extra
 
     report, json_file, md_file = run_eval_suite(
         dataset_path=args.dataset,
@@ -490,12 +550,19 @@ def cmd_eval(args: argparse.Namespace) -> int:
         limit=args.limit,
         pillar_filter=args.pillar,
         temperature=args.temperature,
+        max_tokens=args.max_tokens,
+        extra_body=extra_body,
+        max_tool_turns=args.max_tool_turns,
         timeout=args.timeout,
+        concurrency=args.concurrency,
+        checkpoint_path=args.checkpoint,
     )
     ov = report["overall"]
     print(
         f"Eval complete [{report['label']}]: pass@1 = {ov['pass_at_1'] * 100:.1f}% "
-        f"({ov['passed']}/{ov['total']}) | mean_decode_tps = {ov['mean_decode_tps']:.1f}"
+        f"({ov['passed']}/{ov['total']}) | median_decode_tps = {ov['median_decode_tps']:.1f} "
+        f"| mean_infer = {ov['mean_infer_seconds']:.1f}s "
+        f"| truncated = {ov['length_truncation_rate'] * 100:.1f}%"
     )
     print(f"Saved JSON: {json_file}")
     print(f"Saved Markdown: {md_file}")
@@ -598,10 +665,27 @@ def build_parser() -> argparse.ArgumentParser:
     p_ev.add_argument("--limit", type=int, default=None)
     p_ev.add_argument("--pillar", default=None)
     p_ev.add_argument("--temperature", type=float, default=0.0)
+    p_ev.add_argument("--max-tokens", type=int, default=None, help="Optional completion token cap (omitted by default)")
+    p_ev.add_argument(
+        "--extra-body-json",
+        default=None,
+        help="Optional JSON object merged into the chat completion payload (e.g. vLLM/oMLX knobs)",
+    )
+    p_ev.add_argument("--max-tool-turns", type=int, default=12, help="Max multi-turn tool calls per tool_recovery task")
     p_ev.add_argument("--timeout", type=int, default=600)
+    p_ev.add_argument("--concurrency", type=int, default=1, help="Concurrent evaluation worker threads (default: 1)")
+    p_ev.add_argument("--checkpoint", default=None, help="Optional JSONL checkpoint path for crash-proof resume")
     p_ev.add_argument("--compare", nargs="+", default=None, help="Compare multiple eval JSON files into Markdown")
     p_ev.add_argument("--out-md", default=None, help="Optional output path when using --compare")
     p_ev.set_defaults(func=cmd_eval)
+
+    # compare
+    p_cmp = sub.add_parser("compare", help="Compare multiple eval JSON reports into paired Markdown and JSON")
+    p_cmp.add_argument("--reports", required=True, nargs="+", help="Eval report JSON files (first is baseline by default)")
+    p_cmp.add_argument("--baseline", default=None, help="Optional baseline run label, model ID, or 0-based index")
+    p_cmp.add_argument("--out-md", default=None, help="Output Markdown comparison report path")
+    p_cmp.add_argument("--out-json", default=None, help="Output JSON comparison summary path")
+    p_cmp.set_defaults(func=cmd_compare)
 
     return ap
 

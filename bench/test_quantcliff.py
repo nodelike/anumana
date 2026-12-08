@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import base64
 import http.server
+import io
 import json
 import os
 import platform
@@ -59,9 +60,13 @@ from bench.quantcliff.config import (
     normalize_model_id,
 )
 from bench.quantcliff.eval_runner import (
+    _openai_chat_completion,
+    build_comparison_summary,
     extract_code_candidate,
+    parse_xml_tool_calls,
     render_comparison_markdown,
     run_eval_suite,
+    summarize_eval_results,
 )
 from bench.quantcliff.export_parquet import (
     ParquetDependencyError,
@@ -2076,6 +2081,472 @@ class ParquetExportAndEvalRunnerTests(unittest.TestCase):
             comp_md = render_comparison_markdown([report])
             self.assertIn("100.0% (2/2)", comp_md)
             self.assertNotIn(EM_DASH, comp_md)
+
+    def test_eval_runner_concurrency_4_payload_knobs_and_checkpoint_resume(self) -> None:
+        tasks = [_sample_python_precision_task(f"qc_conc_{i:02d}") for i in range(6)]
+        for idx, t in enumerate(tasks):
+            t["prompt"] = f"TASK_ID={t['task_id']}\n" + t["prompt"]
+        ref_sol = tasks[0]["reference_solution"]
+
+        req_lock = threading.Lock()
+        seen_task_ids: list[str] = []
+        captured_payloads: list[dict[str, Any]] = []
+        inflight = {"cur": 0, "max": 0}
+        barrier = threading.Barrier(4, timeout=5.0)
+        barrier_enabled = {"on": True}
+
+        class ConcurrentMockHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *args):  # noqa: A002
+                return
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+                user_msg = body["messages"][-1]["content"]
+                tid = user_msg.splitlines()[0].split("=", 1)[1].strip()
+                with req_lock:
+                    seen_task_ids.append(tid)
+                    captured_payloads.append(body)
+                    inflight["cur"] += 1
+                    inflight["max"] = max(inflight["max"], inflight["cur"])
+                if barrier_enabled["on"]:
+                    try:
+                        barrier.wait()
+                    except threading.BrokenBarrierError:
+                        pass
+                time.sleep(0.02)
+                with req_lock:
+                    inflight["cur"] -= 1
+
+                # Make task 05 fail grading so pass=False is also verified in checkpoint merge
+                code = ref_sol if tid != "qc_conc_05" else "def round_half_even_div(a, b): return 0\n"
+                resp = {
+                    "choices": [
+                        {
+                            "message": {"role": "assistant", "content": f"```python\n{code}\n```"},
+                            "finish_reason": "stop",
+                        }
+                    ],
+                    "usage": {"prompt_tokens": 60, "completion_tokens": 45},
+                    "timings": {"predicted_per_second": 42.0},
+                }
+                raw = json.dumps(resp).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), ConcurrentMockHandler)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+
+        with tempfile.TemporaryDirectory(prefix="qc_conc_ckpt_") as td:
+            tdir = Path(td)
+            exp_dir = tdir / "dataset"
+            export_dataset(
+                tasks,
+                exp_dir,
+                lite_size=6,
+                require_parquet=False,
+                write_jsonl_mirror=True,
+            )
+            ds_file = exp_dir / "data" / "quantcliff_lite_300-test.jsonl"
+            ckpt_file = tdir / "eval_ckpt.jsonl"
+
+            # Run 1: evaluate first 4 tasks concurrently with concurrency=4 and no max_tokens
+            prog1 = io.StringIO()
+            rep1, _, _ = run_eval_suite(
+                dataset_path=ds_file,
+                base_url=f"http://127.0.0.1:{port}/v1",
+                model="qwen4-35b-a3b-bf16",
+                label="bf16-g4",
+                out_dir=tdir / "out1",
+                api_key="test-key",
+                limit=4,
+                concurrency=4,
+                checkpoint_path=ckpt_file,
+                progress_stream=prog1,
+            )
+            self.assertEqual(rep1["overall"]["total"], 4)
+            self.assertEqual(rep1["overall"]["passed"], 4)
+            self.assertGreaterEqual(inflight["max"], 4)
+            self.assertEqual([r["task_id"] for r in rep1["results"]], [f"qc_conc_{i:02d}" for i in range(4)])
+            self.assertTrue(all("max_tokens" not in p for p in captured_payloads))
+            self.assertIn("[4/4]", prog1.getvalue())
+            self.assertEqual(len(ckpt_file.read_text(encoding="utf-8").splitlines()), 4)
+
+            # Append a simulated crash truncated line and an infra_error line to prove resilient resume
+            with ckpt_file.open("a", encoding="utf-8") as fh:
+                fh.write('{"task_id": "qc_conc_04", "infra_error": true, "passed": false}\n')
+                fh.write('{"task_id": "corrupt_partial_crash_line')
+
+            # Run 2: resume over all 6 tasks via CLI with --concurrency 4, --checkpoint, --max-tokens, --extra-body-json
+            barrier_enabled["on"] = False
+            with req_lock:
+                seen_task_ids.clear()
+                captured_payloads.clear()
+
+            rc = cli_main(
+                [
+                    "eval",
+                    "--dataset",
+                    str(ds_file),
+                    "--base-url",
+                    f"http://127.0.0.1:{port}/v1",
+                    "--model",
+                    "qwen4-35b-a3b-bf16",
+                    "--label",
+                    "bf16-g4-resumed",
+                    "--out-dir",
+                    str(tdir / "out2"),
+                    "--concurrency",
+                    "4",
+                    "--checkpoint",
+                    str(ckpt_file),
+                    "--max-tokens",
+                    "8192",
+                    "--extra-body-json",
+                    '{"chat_template_kwargs": {"enable_thinking": true}, "top_p": 0.95}',
+                ]
+            )
+            self.assertEqual(rc, 0)
+            # Only the 2 uncompleted tasks (04 and 05) must have been queried!
+            self.assertEqual(sorted(seen_task_ids), ["qc_conc_04", "qc_conc_05"])
+            self.assertEqual(len(captured_payloads), 2)
+            for payload in captured_payloads:
+                self.assertEqual(payload["max_tokens"], 8192)
+                self.assertEqual(payload["chat_template_kwargs"], {"enable_thinking": True})
+                self.assertEqual(payload["top_p"], 0.95)
+
+            json_reports = list((tdir / "out2").glob("*.json"))
+            self.assertEqual(len(json_reports), 1)
+            rep2 = json.loads(json_reports[0].read_text(encoding="utf-8"))
+            self.assertEqual(rep2["overall"]["total"], 6)
+            self.assertEqual(rep2["overall"]["passed"], 5)
+            self.assertEqual([r["task_id"] for r in rep2["results"]], [f"qc_conc_{i:02d}" for i in range(6)])
+            self.assertEqual(rep2["config"]["resumed_from_checkpoint"], 4)
+            self.assertEqual(rep2["config"]["newly_evaluated"], 2)
+
+    def test_openai_chat_completion_retries_transient_503_and_stops_on_400(self) -> None:
+        attempts = {"503": 0, "400": 0}
+
+        class FlakyHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *args):  # noqa: A002
+                return
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+                mode = body.get("model", "")
+                if mode == "flaky-503":
+                    attempts["503"] += 1
+                    if attempts["503"] <= 2:
+                        raw = b'{"error": "backend overloaded"}'
+                        self.send_response(503)
+                        self.send_header("Content-Type", "application/json")
+                        self.send_header("Content-Length", str(len(raw)))
+                        self.end_headers()
+                        self.wfile.write(raw)
+                        return
+                    raw = json.dumps(
+                        {
+                            "choices": [{"message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+                            "usage": {"prompt_tokens": 5, "completion_tokens": 2},
+                        }
+                    ).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                else:
+                    attempts["400"] += 1
+                    raw = b'{"error": "bad request"}'
+                    self.send_response(400)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FlakyHandler)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+
+        resp, elapsed = _openai_chat_completion(
+            f"http://127.0.0.1:{port}",
+            {"model": "flaky-503", "messages": [{"role": "user", "content": "hi"}]},
+            api_key="secret-xyz",
+            timeout=10,
+            max_retries=3,
+            retry_backoff_s=0.01,
+        )
+        self.assertEqual(attempts["503"], 3)
+        self.assertEqual(resp["choices"][0]["message"]["content"], "ok")
+        self.assertGreaterEqual(elapsed, 0.0)
+
+        with self.assertRaises(RuntimeError) as ctx:
+            _openai_chat_completion(
+                f"http://127.0.0.1:{port}",
+                {"model": "bad-400", "messages": [{"role": "user", "content": "hi"}]},
+                api_key="secret-xyz",
+                timeout=10,
+                max_retries=3,
+                retry_backoff_s=0.01,
+            )
+        self.assertEqual(attempts["400"], 1)
+        self.assertIn("HTTPError 400", str(ctx.exception))
+
+    def test_tool_recovery_xml_fallback_and_quoted_function_trap(self) -> None:
+        tool_task = _sample_tool_recovery_task("qc_tool_xml_1")
+        tools = tool_task["tools"]
+
+        # Unclosed bare <function= tag must NOT be parsed as a tool call (preserves parser trap)
+        calls_trap, errs_trap = parse_xml_tool_calls("Scaled api to 3 <function=scale_deployment>.", tools=tools)
+        self.assertEqual(calls_trap, [])
+        self.assertEqual(errs_trap, [])
+
+        # Malformed <tool_call> logs error cleanly without raising
+        calls_bad, errs_bad = parse_xml_tool_calls("<tool_call>{broken json</tool_call>", tools=tools)
+        self.assertEqual(calls_bad, [])
+        self.assertTrue(errs_bad)
+
+        # Full multi-turn XML fallback replay against mock HTTP server
+        ref_turns = tool_task["reference_turns"]
+        step = {"n": 0}
+
+        class XmlToolHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *args):  # noqa: A002
+                return
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                _ = self.rfile.read(length)
+                turn = ref_turns[step["n"]]
+                step["n"] += 1
+                if "tool_call" in turn:
+                    tc = turn["tool_call"]
+                    params_xml = "".join(
+                        f"<parameter={k}>{json.dumps(v) if not isinstance(v, str) else v}</parameter>"
+                        for k, v in tc["arguments"].items()
+                    )
+                    content = f"<tool_call>\n<function={tc['name']}>\n{params_xml}\n</function>\n</tool_call>"
+                else:
+                    content = turn["final_answer"]
+                raw = json.dumps(
+                    {
+                        "choices": [{"message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
+                        "usage": {"prompt_tokens": 50, "completion_tokens": 20},
+                        "timings": {"predicted_per_second": 40.0},
+                    }
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), XmlToolHandler)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+
+        with tempfile.TemporaryDirectory(prefix="qc_xml_tool_") as td:
+            exp_dir = Path(td) / "ds"
+            export_dataset([tool_task], exp_dir, lite_size=1, require_parquet=False, write_jsonl_mirror=True)
+            report, _, _ = run_eval_suite(
+                dataset_path=exp_dir / "data" / "quantcliff_lite_300-test.jsonl",
+                base_url=f"http://127.0.0.1:{port}/v1",
+                model="qwen4-xml-mode",
+                label="xml-fallback",
+                out_dir=Path(td) / "out",
+                api_key="test-key",
+                progress_stream=io.StringIO(),
+            )
+            self.assertEqual(report["overall"]["passed"], 1)
+            res = report["results"][0]
+            self.assertTrue(res["xml_tool_fallback"])
+            self.assertIsNone(res["raw_tool_error"])
+
+    def test_summary_bucket_depth_metrics_and_compare_cli_zero_em_dash(self) -> None:
+        base_results = [
+            {
+                "task_id": "t_prec_py",
+                "pillar": "precision_code",
+                "language": "python",
+                "context_bucket_tokens": 0,
+                "needle_depth": -1.0,
+                "passed": True,
+                "finish_reason": "stop",
+                "infer_seconds": 6.0,
+                "decode_tps": 60.0,
+                "end_to_end_tps": 55.0,
+            },
+            {
+                "task_id": "t_kv_16k",
+                "pillar": "kv128k_repo",
+                "language": "python",
+                "context_bucket_tokens": 16384,
+                "needle_depth": 0.10,
+                "passed": True,
+                "finish_reason": "stop",
+                "infer_seconds": 8.0,
+                "decode_tps": 50.0,
+                "end_to_end_tps": 45.0,
+            },
+            {
+                "task_id": "t_kv_32k",
+                "pillar": "kv128k_repo",
+                "language": "rust",
+                "context_bucket_tokens": 32768,
+                "needle_depth": 0.35,
+                "passed": True,
+                "finish_reason": "stop",
+                "infer_seconds": 10.0,
+                "decode_tps": 48.0,
+                "end_to_end_tps": 42.0,
+            },
+            {
+                "task_id": "t_kv_64k",
+                "pillar": "kv128k_repo",
+                "language": "python",
+                "context_bucket_tokens": 65536,
+                "needle_depth": 0.65,
+                "passed": True,
+                "finish_reason": "stop",
+                "infer_seconds": 14.0,
+                "decode_tps": 44.0,
+                "end_to_end_tps": 38.0,
+            },
+            {
+                "task_id": "t_kv_128k",
+                "pillar": "kv128k_repo",
+                "language": "rust",
+                "context_bucket_tokens": 131072,
+                "needle_depth": 0.90,
+                "passed": True,
+                "finish_reason": "stop",
+                "infer_seconds": 22.0,
+                "decode_tps": 40.0,
+                "end_to_end_tps": 32.0,
+            },
+            {
+                "task_id": "t_tool_1",
+                "pillar": "tool_recovery",
+                "language": "json_tools",
+                "context_bucket_tokens": 0,
+                "needle_depth": -1.0,
+                "passed": True,
+                "finish_reason": "stop",
+                "infer_seconds": 5.0,
+                "decode_tps": 62.0,
+                "end_to_end_tps": 50.0,
+            },
+            {
+                "task_id": "t_spec_1",
+                "pillar": "spec_decode_suite",
+                "language": "python",
+                "context_bucket_tokens": 0,
+                "needle_depth": -1.0,
+                "passed": False,
+                "finish_reason": "length",
+                "infer_seconds": 19.0,
+                "decode_tps": 52.0,
+                "end_to_end_tps": 48.0,
+            },
+        ]
+        cand_results = [dict(r) for r in base_results]
+        # Candidate regresses on 64K and 128K KV buckets and improves on spec_decode_suite
+        cand_results[3]["passed"] = False
+        cand_results[4]["passed"] = False
+        cand_results[4]["finish_reason"] = "length"
+        cand_results[6]["passed"] = True
+        cand_results[6]["finish_reason"] = "stop"
+        for r in cand_results:
+            r["decode_tps"] = round(float(r["decode_tps"]) * 0.8, 2)
+
+        rep_base = summarize_eval_results(
+            base_results,
+            label="bf16-g4",
+            model="Qwen4-35B-A3B-BF16",
+            base_url="http://127.0.0.1:8001/v1",
+            dataset_path="lite.parquet",
+        )
+        rep_cand = summarize_eval_results(
+            cand_results,
+            label="oQ3e-m5",
+            model="Qwen4-35B-A3B-oQ3e",
+            base_url="http://127.0.0.1:8000/v1",
+            dataset_path="lite.parquet",
+        )
+
+        # Verify rich summary metrics
+        self.assertEqual(rep_base["overall"]["passed"], 6)
+        self.assertEqual(rep_base["overall"]["total"], 7)
+        self.assertEqual(rep_base["overall"]["median_decode_tps"], 50.0)
+        self.assertEqual(rep_base["overall"]["mean_infer_seconds"], 12.0)
+        self.assertEqual(rep_base["finish_reason_counts"], {"length": 1, "stop": 6})
+        self.assertAlmostEqual(rep_base["overall"]["length_truncation_rate"], round(1 / 7, 4))
+        self.assertEqual(list(rep_base["by_kv128k_bucket"].keys()), ["16384", "32768", "65536", "131072"])
+        self.assertEqual(list(rep_base["by_needle_depth"].keys()), ["0.10", "0.35", "0.65", "0.90"])
+        self.assertEqual(rep_cand["by_kv128k_bucket"]["131072"]["pass_at_1"], 0.0)
+
+        # Verify compare CLI subcommand emits crisp zero-em-dash Markdown + paired JSON
+        with tempfile.TemporaryDirectory(prefix="qc_cmp_") as td:
+            tdir = Path(td)
+            p_base = tdir / "base.json"
+            p_cand = tdir / "cand.json"
+            out_md = tdir / "comparison.md"
+            out_json = tdir / "comparison.json"
+            p_base.write_text(json.dumps(rep_base, indent=2), encoding="utf-8")
+            p_cand.write_text(json.dumps(rep_cand, indent=2), encoding="utf-8")
+
+            rc = cli_main(
+                [
+                    "compare",
+                    "--reports",
+                    str(p_base),
+                    str(p_cand),
+                    "--out-md",
+                    str(out_md),
+                    "--out-json",
+                    str(out_json),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            md_text = out_md.read_text(encoding="utf-8")
+            self.assertNotIn(EM_DASH, md_text)
+            self.assertIn("bf16-g4", md_text)
+            self.assertIn("oQ3e-m5", md_text)
+            self.assertIn("KV-128K Context Bucket Curve", md_text)
+            self.assertIn("16K | 32K | 64K | 128K", md_text)
+            self.assertIn("Needle-Depth Recall", md_text)
+            self.assertIn("0.10 | 0.35 | 0.65 | 0.90", md_text)
+            self.assertIn("Median tok/s", md_text)
+            self.assertIn("Delta vs Base", md_text)
+            self.assertIn("Paired Task Delta", md_text)
+
+            cmp_data = json.loads(out_json.read_text(encoding="utf-8"))
+            self.assertEqual(cmp_data["baseline_label"], "bf16-g4")
+            cand_entry = cmp_data["runs"][1]
+            self.assertAlmostEqual(cand_entry["delta_vs_baseline"]["overall_pp"], round((5 / 7 - 6 / 7) * 100.0, 2), places=1)
+            paired = cand_entry["delta_vs_baseline"]["paired_overlap"]
+            self.assertEqual(paired["shared_tasks"], 7)
+            self.assertEqual(paired["regressions_baseline_only_pass"], 2)
+            self.assertEqual(paired["improvements_candidate_only_pass"], 1)
+            self.assertEqual(paired["net_task_delta"], -1)
+
+            # Also verify build_comparison_summary directly with non-zero baseline_index
+            rev = build_comparison_summary([rep_base, rep_cand], baseline_index=1)
+            self.assertEqual(rev["baseline_label"], "oQ3e-m5")
 
     def test_zero_em_dashes_across_quantcliff_source_tree(self) -> None:
         root = Path(__file__).resolve().parent / "quantcliff"
