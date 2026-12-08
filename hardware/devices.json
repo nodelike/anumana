@@ -1,40 +1,40 @@
 {
-  "nodes": [
+  "devices": [
     {
-      "id": "throne",
+      "id": "apple-m5-32gb",
       "device": "MacBook Pro (Base M5)",
       "os": "macOS (arm64)",
       "chip": "Apple M5",
       "gpu_cores": 10,
       "memory_gb": 32,
       "memory_bandwidth_gbs": 153,
-      "role": "Primary local coding & MoE benchmarking node"
+      "notes": "Base M5 32 GB unified memory; primary MoE and local coding benchmark target"
     },
     {
-      "id": "nexus",
+      "id": "apple-m2-8gb",
       "device": "MacBook Air (M2)",
       "os": "macOS (arm64)",
       "chip": "Apple M2",
       "memory_gb": 8,
       "memory_bandwidth_gbs": 100,
-      "role": "Constrained 8 GB Apple Silicon recipe testing"
+      "notes": "Constrained 8 GB Apple Silicon recipe testing"
     },
     {
-      "id": "sanctum",
+      "id": "apple-m1-8gb",
       "device": "MacBook Pro (M1)",
       "os": "macOS (arm64)",
       "chip": "Apple M1",
       "gpu_cores": 8,
       "memory_gb": 8,
       "memory_bandwidth_gbs": 68.25,
-      "role": "Low-bandwidth 8 GB baseline node"
+      "notes": "Low-bandwidth 8 GB Apple Silicon baseline"
     },
     {
-      "id": "pocket",
+      "id": "xiaomi-17-pro",
       "device": "Xiaomi 17 Pro",
       "os": "Android (Termux)",
       "chip": "Snapdragon",
-      "role": "Mobile/edge inference benchmarking & weird-hardware recipes"
+      "notes": "Mobile/edge inference benchmarking"
     }
   ]
 }

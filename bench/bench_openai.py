@@ -134,7 +134,7 @@ def run_tool_check(url: str, model: str, api_key: str | None) -> dict:
 
 def main() -> None:
     p = argparse.ArgumentParser(description="Benchmark a local OpenAI-compatible LLM server")
-    p.add_argument("--node", required=True, help="Node id (e.g. throne, sanctum, nexus, pocket)")
+    p.add_argument("--device", required=True, help="Device slug (e.g. apple-m5-32gb, apple-m1-8gb, xiaomi-17-pro)")
     p.add_argument("--engine", required=True, help="Engine name & version (e.g. 'oMLX v0.8.6rc1')")
     p.add_argument("--base-url", default="http://127.0.0.1:8000/v1")
     p.add_argument("--model", required=True, help="Model ID or alias")
@@ -151,7 +151,7 @@ def main() -> None:
         "linked list (no OrderedDict), plus 3 concise unit tests."
     )
 
-    print(f"[{args.node}] Benchmarking {args.model} via {args.engine} ({chat_url})...")
+    print(f"[{args.device}] Benchmarking {args.model} via {args.engine} ({chat_url})...")
     gen = stream_chat(
         chat_url,
         {
@@ -174,11 +174,11 @@ def main() -> None:
 
     now = dt.datetime.now(dt.timezone.utc)
     stamp = now.strftime("%Y%m%d-%H%M%SZ")
-    slug = "".join(c if c.isalnum() or c in "-_" else "-" for c in f"{args.node}-{args.model}").lower()
+    slug = "".join(c if c.isalnum() or c in "-_" else "-" for c in f"{args.device}-{args.model}").lower()
 
     record = {
         "timestamp_utc": now.isoformat(),
-        "node": args.node,
+        "device": args.device,
         "engine": args.engine,
         "model": args.model,
         "platform": platform.platform(),

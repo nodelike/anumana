@@ -2,7 +2,7 @@
   "model_repo": "mlx-community/Qwen4-35B-A3B-oQ3e-mtp",
   "engine": "oMLX",
   "engine_version": "0.8.6rc1",
-  "node": "throne",
+  "device": "apple-m5-32gb",
   "hardware": "Apple M5 (10c GPU, 32 GB unified, 153 GB/s)",
   "model_settings": {
     "model_alias": "qwen4",

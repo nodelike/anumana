@@ -1,4 +1,4 @@
-# throne — Base Apple M5 (32 GB, 153 GB/s)
+# Apple M5 (32 GB, 153 GB/s)
 
 ## Qwen4-35B-A3B (`oQ3e-mtp`) on oMLX
 
