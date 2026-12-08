@@ -1,6 +1,7 @@
 {
   "model_id": "qwen4-35b-a3b",
   "launch_id": "omlx-qwen4-35b-a3b-oq3e-mtp-128k",
+  "about": "Qwen4-35B-A3B (oQ3e 3-bit, native MTP head, affine8 KV, PLE SSD offload, 128K) on oMLX 0.8.6rc1 Metal for 32 GB Apple Silicon; the repo's tokenizer code (byte-identical to Qwen/Qwen4-35B-A3B's) runs under trust_remote_code",
   "model_repo": "mlx-community/Qwen4-35B-A3B-oQ3e-mtp",
   "weights_revision": "95e250a45e26d247056b33964ccea908bc3ac1cf",
   "engine": "oMLX",
@@ -12,7 +13,7 @@
   "port": 8000,
   "seqs": 1,
   "vision": false,
-  "install": "python3 -m pip install 'omlx[grammar] @ https://github.com/jundot/omlx/releases/download/v0.8.6rc1/omlx-0.8.6rc1-cp313-cp313-macosx_15_0_universal2.whl#sha256=1da6257cf12d5e3e9040ee554a50bbdba27b82ba16255a0aaaa2eefe0c3b67a8' (oMLX v0.8.6rc1, Apple Silicon macOS 15+, Python 3.13; cp311 and cp312 wheels are also published on the same release)",
+  "install": "python3 -m pip install 'omlx[grammar] @ https://github.com/jundot/omlx/releases/download/v0.8.6rc1/omlx-0.8.6rc1-cp313-cp313-macosx_15_0_universal2.whl#sha256=1da6257cf12d5e3e9040ee554a50bbdba27b82ba16255a0aaaa2eefe0c3b67a8' (oMLX v0.8.6rc1, Apple Silicon macOS 15+, Python 3.13; the grammar extra brings xgrammar, which Qwen4's tokenizer code imports; cp311 and cp312 wheels are also published on the same release)",
   "pip": [
     "omlx[grammar] @ https://github.com/jundot/omlx/releases/download/v0.8.6rc1/omlx-0.8.6rc1-cp313-cp313-macosx_15_0_universal2.whl#sha256=1da6257cf12d5e3e9040ee554a50bbdba27b82ba16255a0aaaa2eefe0c3b67a8"
   ],
@@ -27,6 +28,10 @@
     "127.0.0.1",
     "--port",
     "8000",
+    "--max-concurrent-requests",
+    "1",
+    "--memory-guard",
+    "aggressive",
     "--no-hf-cache",
     "--no-cache",
     "--headless"
@@ -35,18 +40,16 @@
     "HF_HUB_OFFLINE": "1",
     "OMLX_HF_CACHE_ENABLED": "false"
   },
-  "needs": {
-    "disk_gb": 29,
-    "fast_storage": "nvme",
-    "host_ram_gb": 30
-  },
-  "needs_note": "Measured on Apple M5 32 GB at 106,264 cold prompt tokens (affine8 KV, PLE SSD offload): 22.35 GiB peak oMLX Metal+CPU footprint, 26.21 GiB peak host wired, 29.55 GiB peak host used est. Requires a 32 GB unified memory host.",
+  "setup": "Run on an Apple Silicon Mac with 32 GB unified memory (macOS 15+) on AC power with default iogpu.wired_limit_mb=0 and ~31 GB free on internal NVMe SSD (qwen4_ple_ssd_offload=true keeps the 12.8 GB per-layer n-gram table on SSD via mmap, reducing resident weights from 28.7 GiB to 16.8 GiB). Uses ~22.35 GiB peak oMLX Metal+CPU footprint (~26.21 GiB peak host wired) at 106K cold prompt tokens with affine8 KV; quit other memory-heavy apps first.",
+  "model_settings_version": 3,
   "model_settings": {
     "model_alias": "qwen4",
     "max_context_window": 131072,
+    "max_tokens": 131072,
     "temperature": 1.0,
     "top_p": 0.95,
     "top_k": 20,
+    "force_sampling": false,
     "enable_thinking": true,
     "thinking_budget_enabled": false,
     "qwen4_ple_ssd_offload": true,
@@ -54,6 +57,7 @@
     "turboquant_kv_enabled": true,
     "turboquant_kv_scheme": "affine8",
     "turboquant_kv_bits": 8,
+    "turboquant_skip_last": true,
     "trust_remote_code": true
   }
 }

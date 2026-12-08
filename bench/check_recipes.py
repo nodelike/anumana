@@ -180,8 +180,11 @@ def validate_recipe(recipe_path: Path, devices_map: dict[str, dict], root: Path)
                 errors.append(f"{rel}: exported config.at must be 'omlx-home/model_settings.json'")
             parsed_cfg = json.loads(cfg.get("text") or "{}")
             expected_dir = export_registry.model_dir_name(recipe["model_repo"])
-            if parsed_cfg.get("version") != 1 or (parsed_cfg.get("models") or {}).get(expected_dir) != ms:
-                errors.append(f"{rel}: exported config.text did not wrap model_settings under version=1 / {expected_dir}")
+            expected_ver = int(recipe.get("model_settings_version", 3))
+            if parsed_cfg.get("version") != expected_ver or (parsed_cfg.get("models") or {}).get(expected_dir) != ms:
+                errors.append(
+                    f"{rel}: exported config.text did not wrap model_settings under version={expected_ver} / {expected_dir}"
+                )
             pin1 = export_registry.pin(launch)
             pin2 = export_registry.pin(launch)
             if not HEX12_RE.fullmatch(pin1) or pin1 != pin2:

@@ -332,11 +332,14 @@ class ExportRegistryTests(unittest.TestCase):
 
         self.assertEqual(launch["config"]["at"], "omlx-home/model_settings.json")
         wrapped = json.loads(launch["config"]["text"])
-        self.assertEqual(wrapped["version"], 1)
+        self.assertEqual(wrapped["version"], 3)
         self.assertEqual(
             wrapped["models"]["mlx-community_Qwen4-35B-A3B-oQ3e-mtp"],
             recipe["model_settings"],
         )
+        self.assertNotIn("needs", launch)
+        self.assertIn("setup", launch)
+        self.assertEqual(recipe["model_settings"]["max_tokens"], recipe["model_settings"]["max_context_window"])
 
         # Deterministic 12-hex pin matching lab/lab.py exact hash input
         pin1 = export_registry.pin(launch)

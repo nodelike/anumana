@@ -93,7 +93,7 @@ def build_launch(
     )
 
     wrapped_settings = {
-        "version": 1,
+        "version": int(recipe.get("model_settings_version", 3)),
         "models": {
             dir_name: ms,
         },
