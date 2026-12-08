@@ -713,10 +713,17 @@ class ToolRecoverySimulator:
 
         matched_rule: dict[str, Any] | None = None
         for rule in self.rules:
+            if not isinstance(rule, dict):
+                continue
             if rule.get("tool") != name:
                 continue
-            if rule.get("on_call") is not None and int(rule["on_call"]) != call_num:
-                continue
+            on_call = rule.get("on_call")
+            if on_call is not None:
+                try:
+                    if int(on_call) != call_num:
+                        continue
+                except (TypeError, ValueError):
+                    continue
             when_args = rule.get("when_args")
             if isinstance(when_args, dict) and any(arguments.get(k) != v for k, v in when_args.items()):
                 continue
@@ -757,49 +764,150 @@ class ToolRecoverySimulator:
         if "<function=" in final_answer:
             failures.append("final_answer contains raw <function= parser trap leak")
 
-        called_sequence = [entry["tool"] for entry in self.call_log if entry.get("ok")]
+        called_sequence = [str(entry.get("tool") or "") for entry in self.call_log if entry.get("ok")]
+
+        def _safe_int(val: Any) -> int | None:
+            if isinstance(val, bool) or not isinstance(val, int):
+                return None
+            return val
 
         for idx, chk in enumerate(self.assertions):
+            if not isinstance(chk, dict):
+                failures.append(f"assertion[{idx}] must be a dict")
+                continue
             ctype = chk.get("type")
             if ctype == "state_equals":
-                key = chk["key"]
-                expected = chk["expected"]
+                key = chk.get("key")
+                if not isinstance(key, str) or not key.strip() or "expected" not in chk:
+                    failures.append(f"assertion[{idx}] state_equals missing required 'key' or 'expected'")
+                    continue
+                expected = chk.get("expected")
                 if self.state.get(key) != expected:
                     failures.append(f"assertion[{idx}] state[{key!r}]={self.state.get(key)!r} != {expected!r}")
             elif ctype == "state_contains":
-                key = chk["key"]
-                expected = chk["expected"]
+                key = chk.get("key")
+                if not isinstance(key, str) or not key.strip() or "expected" not in chk:
+                    failures.append(f"assertion[{idx}] state_contains missing required 'key' or 'expected'")
+                    continue
+                expected = chk.get("expected")
                 val = self.state.get(key)
                 if not isinstance(val, (list, str, dict)) or expected not in val:
                     failures.append(f"assertion[{idx}] state[{key!r}] does not contain {expected!r}")
+            elif ctype == "tool_called":
+                tool = chk.get("tool") if "tool" in chk else chk.get("name")
+                if not isinstance(tool, str) or not tool.strip():
+                    failures.append(f"assertion[{idx}] tool_called missing required 'tool'")
+                    continue
+                raw_min = chk.get("min_count") if "min_count" in chk else chk.get("count", 1)
+                min_count = _safe_int(raw_min)
+                if min_count is None or min_count < 1:
+                    failures.append(f"assertion[{idx}] tool_called invalid min_count {raw_min!r}")
+                    continue
+                actual = self.call_counts.get(tool, 0)
+                if actual < min_count:
+                    failures.append(f"assertion[{idx}] tool {tool!r} called {actual} < {min_count}")
+            elif ctype == "tool_not_called":
+                tool = chk.get("tool") if "tool" in chk else chk.get("name")
+                if not isinstance(tool, str) or not tool.strip():
+                    failures.append(f"assertion[{idx}] tool_not_called missing required 'tool'")
+                    continue
+                attempted = sum(1 for entry in self.call_log if entry.get("tool") == tool)
+                if attempted > 0:
+                    failures.append(f"assertion[{idx}] forbidden tool {tool!r} was called {attempted} time(s)")
             elif ctype == "tool_called_min":
-                tool = chk["tool"]
-                min_count = int(chk.get("count", 1))
+                tool = chk.get("tool")
+                if not isinstance(tool, str) or not tool.strip():
+                    failures.append(f"assertion[{idx}] tool_called_min missing required 'tool'")
+                    continue
+                min_count = _safe_int(chk.get("count", 1))
+                if min_count is None or min_count < 1:
+                    failures.append(f"assertion[{idx}] tool_called_min invalid count {chk.get('count')!r}")
+                    continue
                 actual = self.call_counts.get(tool, 0)
                 if actual < min_count:
                     failures.append(f"assertion[{idx}] tool {tool!r} called {actual} < {min_count}")
             elif ctype == "tool_called_exact":
-                tool = chk["tool"]
-                expected_count = int(chk.get("count", 1))
+                tool = chk.get("tool")
+                if not isinstance(tool, str) or not tool.strip() or "count" not in chk:
+                    failures.append(f"assertion[{idx}] tool_called_exact missing required 'tool' or 'count'")
+                    continue
+                expected_count = _safe_int(chk.get("count"))
+                if expected_count is None or expected_count < 0:
+                    failures.append(f"assertion[{idx}] tool_called_exact invalid count {chk.get('count')!r}")
+                    continue
                 actual = self.call_counts.get(tool, 0)
                 if actual != expected_count:
                     failures.append(f"assertion[{idx}] tool {tool!r} called {actual} != {expected_count}")
-            elif ctype == "tool_sequence_contains":
-                seq = list(chk.get("sequence") or [])
+            elif ctype == "tool_call_count":
+                tool = chk.get("tool") if "tool" in chk else chk.get("name")
+                if not isinstance(tool, str) or not tool.strip():
+                    failures.append(f"assertion[{idx}] tool_call_count missing required 'tool'")
+                    continue
+                actual = self.call_counts.get(tool, 0)
+                has_bound = False
+                if "count" in chk or "expected" in chk:
+                    has_bound = True
+                    raw_exact = chk.get("count") if "count" in chk else chk.get("expected")
+                    exact_val = _safe_int(raw_exact)
+                    if exact_val is None or exact_val < 0:
+                        failures.append(f"assertion[{idx}] tool_call_count invalid exact count {raw_exact!r}")
+                        continue
+                    if actual != exact_val:
+                        failures.append(f"assertion[{idx}] tool {tool!r} called {actual} != {exact_val}")
+                if "min_count" in chk or "min" in chk:
+                    has_bound = True
+                    raw_min = chk.get("min_count") if "min_count" in chk else chk.get("min")
+                    min_val = _safe_int(raw_min)
+                    if min_val is None or min_val < 0:
+                        failures.append(f"assertion[{idx}] tool_call_count invalid min_count {raw_min!r}")
+                        continue
+                    if actual < min_val:
+                        failures.append(f"assertion[{idx}] tool {tool!r} called {actual} < {min_val}")
+                if "max_count" in chk or "max" in chk:
+                    has_bound = True
+                    raw_max = chk.get("max_count") if "max_count" in chk else chk.get("max")
+                    max_val = _safe_int(raw_max)
+                    if max_val is None or max_val < 0:
+                        failures.append(f"assertion[{idx}] tool_call_count invalid max_count {raw_max!r}")
+                        continue
+                    if actual > max_val:
+                        failures.append(f"assertion[{idx}] tool {tool!r} called {actual} > {max_val}")
+                if not has_bound:
+                    failures.append(f"assertion[{idx}] tool_call_count missing count/min_count/max_count")
+            elif ctype in ("tool_sequence_contains", "tool_call_sequence"):
+                raw_seq = chk.get("sequence") if "sequence" in chk else chk.get("names")
+                if not isinstance(raw_seq, list) or not raw_seq or not all(isinstance(s, str) and s.strip() for s in raw_seq):
+                    failures.append(f"assertion[{idx}] {ctype} missing valid non-empty 'sequence'")
+                    continue
                 pos = 0
                 for tool_name in called_sequence:
-                    if pos < len(seq) and tool_name == seq[pos]:
+                    if pos < len(raw_seq) and tool_name == raw_seq[pos]:
                         pos += 1
-                if pos != len(seq):
-                    failures.append(f"assertion[{idx}] sequence {seq!r} not found in {called_sequence!r}")
+                if pos != len(raw_seq):
+                    failures.append(f"assertion[{idx}] sequence {raw_seq!r} not found in {called_sequence!r}")
             elif ctype == "answer_contains":
-                sub = str(chk["substring"])
+                sub = chk.get("substring")
+                if not isinstance(sub, str) or not sub:
+                    failures.append(f"assertion[{idx}] answer_contains missing required 'substring'")
+                    continue
                 haystack = final_answer.lower() if chk.get("case_insensitive") else final_answer
                 needle = sub.lower() if chk.get("case_insensitive") else sub
                 if needle not in haystack:
                     failures.append(f"assertion[{idx}] final_answer missing substring {sub!r}")
+            elif ctype == "answer_not_contains":
+                sub = chk.get("substring")
+                if not isinstance(sub, str) or not sub:
+                    failures.append(f"assertion[{idx}] answer_not_contains missing required 'substring'")
+                    continue
+                haystack = final_answer.lower() if chk.get("case_insensitive") else final_answer
+                needle = sub.lower() if chk.get("case_insensitive") else sub
+                if needle in haystack:
+                    failures.append(f"assertion[{idx}] final_answer unexpectedly contains substring {sub!r}")
             elif ctype == "answer_json_matches":
-                expected_obj = chk.get("expected") or {}
+                expected_obj = chk.get("expected")
+                if not isinstance(expected_obj, dict) or not expected_obj:
+                    failures.append(f"assertion[{idx}] answer_json_matches missing required dict 'expected'")
+                    continue
                 try:
                     parsed = json.loads(final_answer)
                 except ValueError:
@@ -808,8 +916,12 @@ class ToolRecoverySimulator:
                 if not isinstance(parsed, dict) or any(parsed.get(k) != v for k, v in expected_obj.items()):
                     failures.append(f"assertion[{idx}] final_answer JSON does not match {expected_obj!r}")
             elif ctype == "no_forbidden_calls":
-                forbidden = set(chk.get("tools") or [])
-                hit = [entry["tool"] for entry in self.call_log if entry["tool"] in forbidden]
+                raw_tools = chk.get("tools")
+                if not isinstance(raw_tools, list) or not raw_tools or not all(isinstance(t, str) and t.strip() for t in raw_tools):
+                    failures.append(f"assertion[{idx}] no_forbidden_calls missing valid 'tools' list")
+                    continue
+                forbidden = set(raw_tools)
+                hit = [entry.get("tool") for entry in self.call_log if entry.get("tool") in forbidden]
                 if hit:
                     failures.append(f"assertion[{idx}] forbidden tool(s) called: {hit}")
             elif ctype == "no_schema_errors":
@@ -829,9 +941,16 @@ class ToolRecoverySimulator:
                 return False, ["turn must be a dict"]
             if "tool_call" in turn:
                 tc = turn["tool_call"]
+                if not isinstance(tc, dict):
+                    return False, ["tool_call must be a dict"]
                 self.invoke_tool(str(tc.get("name") or ""), tc.get("arguments"))
             elif "tool_calls" in turn:
-                for tc in turn["tool_calls"]:
+                raw_tcs = turn["tool_calls"]
+                if not isinstance(raw_tcs, list):
+                    return False, ["tool_calls must be a list"]
+                for tc in raw_tcs:
+                    if not isinstance(tc, dict):
+                        return False, ["tool_calls entry must be a dict"]
                     self.invoke_tool(str(tc.get("name") or ""), tc.get("arguments"))
             if "final_answer" in turn:
                 answer = str(turn["final_answer"] or "")

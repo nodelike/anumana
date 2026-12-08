@@ -49,6 +49,7 @@ CREDIT_TOTAL_USD = 200.00
 BUDGET_BUFFER_USD = 8.00
 DEFAULT_FULL_BUDGET_USD = 192.00
 DEFAULT_SMOKE_BUDGET_USD = 3.50
+DEFAULT_RECHECK_BUDGET_USD = 2.00
 
 # Context buckets and needle depths for Pillar 2 (kv128k_repo)
 KV128K_BUCKETS = (16384, 32768, 65536, 131072)
@@ -149,18 +150,18 @@ class WorkloadTier:
         return int(round(self.est_base_output_tokens * TOKENIZER_INFLATION_FACTOR))
 
 
-# Explicit effort, headroom max_tokens (adaptive thinking + JSON), and call plan
+# Explicit effort, generous max_tokens ceiling (adaptive thinking + JSON), and empirical token budgets
 WORKLOAD_TIERS: dict[str, WorkloadTier] = {
     "precision_code": WorkloadTier(
         workload_id="precision_code",
         pillar="precision_code",
         subtier="core",
         model=OPUS_MODEL,
-        effort="high",
+        effort="low",
         planned_calls=1100,
         target_gold=900,
-        est_base_output_tokens=3231,
-        max_tokens=16384,
+        est_base_output_tokens=5200,
+        max_tokens=24576,
         description="Python, Rust, SQLite SQL, C bit-level precision, boundary, and concurrency traps with 2 mutants",
     ),
     "kv128k_skeleton": WorkloadTier(
@@ -168,11 +169,11 @@ WORKLOAD_TIERS: dict[str, WorkloadTier] = {
         pillar="kv128k_repo",
         subtier="skeleton",
         model=OPUS_MODEL,
-        effort="medium",
+        effort="low",
         planned_calls=850,
         target_gold=700,
-        est_base_output_tokens=2923,
-        max_tokens=16384,
+        est_base_output_tokens=5000,
+        max_tokens=24576,
         description="Multi-file cross-file needle invariant bug skeletons with tests and 2 mutants",
     ),
     "kv128k_distractor": WorkloadTier(
@@ -183,7 +184,7 @@ WORKLOAD_TIERS: dict[str, WorkloadTier] = {
         effort="low",
         planned_calls=1600,
         target_gold=0,
-        est_base_output_tokens=3679,
+        est_base_output_tokens=5200,
         max_tokens=10240,
         description="Domain-matched realistic synthetic codebase distractor modules",
     ),
@@ -195,7 +196,7 @@ WORKLOAD_TIERS: dict[str, WorkloadTier] = {
         effort="low",
         planned_calls=700,
         target_gold=0,
-        est_base_output_tokens=3679,
+        est_base_output_tokens=5200,
         max_tokens=10240,
         description="Adversarial near-miss decoy modules sharing vocabulary without matching target invariants",
     ),
@@ -204,11 +205,11 @@ WORKLOAD_TIERS: dict[str, WorkloadTier] = {
         pillar="tool_recovery",
         subtier="stateful_trap",
         model=OPUS_MODEL,
-        effort="medium",
+        effort="low",
         planned_calls=550,
         target_gold=450,
-        est_base_output_tokens=2615,
-        max_tokens=12288,
+        est_base_output_tokens=4500,
+        max_tokens=24576,
         description="Multi-turn stateful tool-calling failure recovery traps (429/500, partial pagination, stale ETag)",
     ),
     "tool_recovery_schema": WorkloadTier(
@@ -216,10 +217,10 @@ WORKLOAD_TIERS: dict[str, WorkloadTier] = {
         pillar="tool_recovery",
         subtier="strict_schema",
         model=SONNET_MODEL,
-        effort="medium",
+        effort="low",
         planned_calls=550,
         target_gold=450,
-        est_base_output_tokens=2154,
+        est_base_output_tokens=3800,
         max_tokens=12288,
         description="Strict JSON/XML schema, sibling-tool disambiguation, and quoted <function= traps",
     ),
@@ -228,11 +229,11 @@ WORKLOAD_TIERS: dict[str, WorkloadTier] = {
         pillar="spec_decode_suite",
         subtier="long_output",
         model=SONNET_MODEL,
-        effort="medium",
+        effort="low",
         planned_calls=600,
         target_gold=500,
-        est_base_output_tokens=2000,
-        max_tokens=16384,
+        est_base_output_tokens=4500,
+        max_tokens=24576,
         description="Long-output (1.5K-3.5K token) deterministic refactors, migrations, and protocol implementations",
     ),
     "qa_critic": WorkloadTier(
@@ -243,7 +244,7 @@ WORKLOAD_TIERS: dict[str, WorkloadTier] = {
         effort="low",
         planned_calls=3650,
         target_gold=0,
-        est_base_output_tokens=769,
+        est_base_output_tokens=1100,
         max_tokens=4096,
         description="Automated spec ambiguity, leakage, edge-case depth, and eval-only compliance critic",
     ),
@@ -252,11 +253,11 @@ WORKLOAD_TIERS: dict[str, WorkloadTier] = {
         pillar="repair",
         subtier="opus_repair",
         model=OPUS_MODEL,
-        effort="medium",
+        effort="low",
         planned_calls=150,
         target_gold=0,
-        est_base_output_tokens=3077,
-        max_tokens=16384,
+        est_base_output_tokens=5000,
+        max_tokens=24576,
         description="Targeted Opus repair pass for Gate 1/2/QA near-misses",
     ),
     "repair_sonnet": WorkloadTier(
@@ -264,11 +265,11 @@ WORKLOAD_TIERS: dict[str, WorkloadTier] = {
         pillar="repair",
         subtier="sonnet_repair",
         model=SONNET_MODEL,
-        effort="medium",
+        effort="low",
         planned_calls=100,
         target_gold=0,
-        est_base_output_tokens=2500,
-        max_tokens=16384,
+        est_base_output_tokens=4200,
+        max_tokens=24576,
         description="Targeted Sonnet repair pass for Gate 1/2/QA near-misses",
     ),
 }
@@ -285,6 +286,13 @@ WAVE_PROFILES: dict[str, dict[str, int]] = {
         "tool_recovery_schema": 10,
         "spec_decode_suite": 10,
         "qa_critic": 30,
+    },
+    # Wave 0 Recheck: 9 Opus low + 3 Sonnet low = 12 micro-calibration calls (<= $2.00)
+    "wave0-recheck": {
+        "precision_code": 3,
+        "kv128k_skeleton": 3,
+        "tool_recovery_hard": 3,
+        "spec_decode_suite": 3,
     },
     # Wave 1 All: all 4 generation pillars in parallel chunks
     "wave1-all": {
@@ -328,6 +336,8 @@ def default_budget_for_wave(wave: str) -> float:
     """Return the default hard USD budget guard for a named wave."""
     if wave == "wave0-smoke":
         return DEFAULT_SMOKE_BUDGET_USD
+    if wave == "wave0-recheck":
+        return DEFAULT_RECHECK_BUDGET_USD
     return DEFAULT_FULL_BUDGET_USD
 
 

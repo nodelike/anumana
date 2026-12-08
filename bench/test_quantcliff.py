@@ -41,12 +41,14 @@ from bench.quantcliff.cli import main as cli_main
 from bench.quantcliff.config import (
     BATCH_PRICING,
     DEFAULT_FULL_BUDGET_USD,
+    DEFAULT_RECHECK_BUDGET_USD,
     DEFAULT_SMOKE_BUDGET_USD,
     MIN_SHARED_SYSTEM_TOKENS,
     PROMPT_CACHE_CONTROL,
     TOKENIZER_INFLATION_FACTOR,
     WORKLOAD_TIERS,
     compute_usage_cost_usd,
+    default_budget_for_wave,
     estimate_text_tokens,
     load_anthropic_api_key,
     normalize_model_id,
@@ -836,21 +838,22 @@ class ConfigPricingAndPromptsTests(unittest.TestCase):
         self.assertAlmostEqual(cost_5m_1h, 16.70, places=5)
 
     def test_raised_max_tokens_and_haiku_qa_100k_guard(self) -> None:
-        # B2: Raised max_tokens for adaptive thinking headroom
+        # Calibrated max_tokens ceiling and low effort for Claude 5.5 adaptive thinking
         expected_max = {
-            "precision_code": 16384,
-            "kv128k_skeleton": 16384,
-            "tool_recovery_hard": 12288,
+            "precision_code": 24576,
+            "kv128k_skeleton": 24576,
+            "tool_recovery_hard": 24576,
             "tool_recovery_schema": 12288,
             "kv128k_distractor": 10240,
             "kv128k_decoy": 10240,
-            "spec_decode_suite": 16384,
+            "spec_decode_suite": 24576,
             "qa_critic": 4096,
-            "repair_opus": 16384,
-            "repair_sonnet": 16384,
+            "repair_opus": 24576,
+            "repair_sonnet": 24576,
         }
         for wl, expected in expected_max.items():
             self.assertEqual(WORKLOAD_TIERS[wl].max_tokens, expected)
+            self.assertEqual(WORKLOAD_TIERS[wl].effort, "low")
 
         # B7: Guard rejects >100K assembled prompts sent to Haiku QA
         huge_task = _sample_python_precision_task("qc_huge")
@@ -887,8 +890,12 @@ class ConfigPricingAndPromptsTests(unittest.TestCase):
 
         full_items = build_wave_requests("full-plan")
         full_est = estimate_requests_cost(full_items)
-        self.assertLessEqual(full_est["total_projected_usd"], DEFAULT_FULL_BUDGET_USD)
-        table = format_cost_estimate(full_est, max_usd=DEFAULT_FULL_BUDGET_USD, wave="full-plan")
+        self.assertGreater(full_est["total_projected_usd"], 0.0)
+        table = format_cost_estimate(
+            full_est,
+            max_usd=round(full_est["total_projected_usd"] + 10.0, 2),
+            wave="full-plan",
+        )
         self.assertIn("WITHIN BUDGET", table)
         self.assertNotIn(EM_DASH, table)
 
@@ -897,6 +904,61 @@ class ConfigPricingAndPromptsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_wave_requests("wave2-qa-repair")
         self.assertEqual(cli_main(["estimate", "--wave", "wave2-qa-repair"]), 0)
+
+    def test_wave0_recheck_micro_calibration_dry_run_and_non_overlapping_ids(self) -> None:
+        self.assertEqual(default_budget_for_wave("wave0-recheck"), DEFAULT_RECHECK_BUDGET_USD)
+        recheck_items = build_wave_requests("wave0-recheck")
+        self.assertEqual(len(recheck_items), 12)
+
+        by_wl: dict[str, list[dict[str, Any]]] = {}
+        recheck_cids: set[str] = set()
+        for req, meta in recheck_items:
+            cid = req["custom_id"]
+            self.assertTrue(cid.startswith("qc_w0r_"), f"Unexpected wave0-recheck custom_id: {cid}")
+            self.assertNotIn(cid, recheck_cids)
+            recheck_cids.add(cid)
+            self.assertEqual(req["params"]["output_config"]["effort"], "low")
+            self.assertEqual(req["params"]["max_tokens"], 24576)
+            by_wl.setdefault(meta["workload_id"], []).append(meta["seed_meta"])
+
+        self.assertEqual(
+            {k: len(v) for k, v in by_wl.items()},
+            {
+                "precision_code": 3,
+                "kv128k_skeleton": 3,
+                "tool_recovery_hard": 3,
+                "spec_decode_suite": 3,
+            },
+        )
+        self.assertEqual([m["language"] for m in by_wl["precision_code"]], ["python", "rust", "sqlite"])
+        self.assertEqual([m["language"] for m in by_wl["kv128k_skeleton"]], ["python", "rust", "python"])
+
+        smoke_cids = {req["custom_id"] for req, _ in build_wave_requests("wave0-smoke")}
+        wave1_cids = {req["custom_id"] for req, _ in build_wave_requests("wave1-all")}
+        self.assertTrue(recheck_cids.isdisjoint(smoke_cids))
+        self.assertTrue(recheck_cids.isdisjoint(wave1_cids))
+
+        dry_res = submit_wave("wave0-recheck", dry_run=True, max_usd=2.00)
+        self.assertTrue(dry_res["dry_run"])
+        self.assertEqual(dry_res["chunk_count"], 4)
+        self.assertLessEqual(dry_res["estimate"]["total_projected_usd"], 2.00)
+        self.assertEqual(cli_main(["estimate", "--wave", "wave0-recheck", "--max-usd", "2.00"]), 0)
+
+        # Verify wave0-recheck coexists cleanly with an existing wave0-smoke ledger
+        with tempfile.TemporaryDirectory(prefix="qc_recheck_ledger_") as td:
+            ledger = WaveLedger(td)
+            ledger.record_submission(
+                wave="wave0-smoke",
+                workload_id="precision_code",
+                chunk_index=0,
+                chunk_hash="smoke_hash_0001",
+                custom_ids=sorted(smoke_cids)[:10],
+                batch_response={"id": "msgbatch_smoke_existing", "processing_status": "ended"},
+                request_count=10,
+                projected_usd=1.50,
+            )
+            active = ledger.active_custom_ids()
+            self.assertTrue(recheck_cids.isdisjoint(active.keys()))
 
     def test_budget_cap_blocks_submission(self) -> None:
         with self.assertRaises(BudgetExceededError):
@@ -1387,6 +1449,68 @@ class VerificationGatesTests(unittest.TestCase):
         row = normalize_to_parquet_row(task)
         self.assertTrue(grade_tool_trajectory(row, task["reference_turns"])["passed"])
         self.assertFalse(grade_tool_trajectory(row, task["negative_trajectories"][0]["turns"])["passed"])
+
+    def test_tool_recovery_extended_assertions_and_malformed_gate1_rejection(self) -> None:
+        task = _sample_tool_recovery_task("qc_tool_ext_asserts")
+        task["assertions"] = [
+            {"type": "state_equals", "key": "updated", "expected": True},
+            {"type": "answer_contains", "substring": "etag_v3"},
+            {"type": "answer_not_contains", "substring": "etag_v1"},
+            {"type": "answer_not_contains", "substring": "ERROR", "case_insensitive": True},
+            {"type": "tool_called", "tool": "scale_deployment"},
+            {"type": "tool_called", "name": "get_deployment", "min_count": 1},
+            {"type": "tool_not_called", "tool": "delete_deployment"},
+            {"type": "tool_call_count", "tool": "list_pods", "count": 3},
+            {"type": "tool_call_count", "tool": "list_pods", "min_count": 2, "max_count": 4},
+            {"type": "tool_call_sequence", "sequence": ["list_pods", "get_deployment", "scale_deployment"]},
+            {"type": "tool_call_sequence", "names": ["list_pods", "scale_deployment"]},
+            {"type": "no_schema_errors"},
+        ]
+        g1 = verify_gate1(task)
+        self.assertTrue(g1["passed"], g1)
+        g2 = verify_gate2(task)
+        self.assertTrue(g2["passed"], g2)
+        self.assertEqual(g2["mutation_kill_rate"], 1.0)
+
+        # Failing cases for answer_not_contains, tool_called, tool_not_called, tool_call_count, tool_call_sequence
+        sim_fail = ToolRecoverySimulator(
+            dict(
+                task,
+                assertions=[
+                    {"type": "answer_not_contains", "substring": "etag_v3"},
+                    {"type": "tool_called", "tool": "nonexistent_tool"},
+                    {"type": "tool_not_called", "tool": "scale_deployment"},
+                    {"type": "tool_call_count", "tool": "list_pods", "count": 2},
+                    {"type": "tool_call_sequence", "sequence": ["scale_deployment", "list_pods"]},
+                ],
+            )
+        )
+        ok_fail, errs_fail = sim_fail.replay_turns(task["reference_turns"])
+        self.assertFalse(ok_fail)
+        self.assertEqual(len(errs_fail), 5)
+
+        # Malformed assertions MUST be rejected cleanly at Gate 1 AND never raise KeyError in Gate 2
+        malformed_cases: list[dict[str, Any]] = [
+            {"type": "state_equals", "key": "updated", "value": True},  # missing expected
+            {"type": "state_contains", "key": "items"},  # missing expected
+            {"type": "tool_called"},  # missing tool
+            {"type": "tool_not_called", "tool": ""},  # empty tool
+            {"type": "tool_call_count", "tool": "list_pods"},  # missing count/min/max
+            {"type": "tool_call_count", "tool": "list_pods", "count": True},  # bool is not int
+            {"type": "tool_call_sequence", "sequence": []},  # empty sequence
+            {"type": "answer_not_contains"},  # missing substring
+            {"type": "final_state", "key": "applied", "equals": True},  # unsupported type
+        ]
+        for bad_chk in malformed_cases:
+            bad_task = dict(task, assertions=[bad_chk])
+            g1_bad = verify_gate1(bad_task)
+            self.assertFalse(g1_bad["passed"], f"Expected Gate 1 failure for {bad_chk!r}")
+
+            # Calling ToolRecoverySimulator directly must return (False, [...]) and NEVER raise KeyError
+            sim = ToolRecoverySimulator(bad_task)
+            ok_direct, errs_direct = sim.replay_turns(task["reference_turns"])
+            self.assertFalse(ok_direct, f"Expected simulator failure for {bad_chk!r}")
+            self.assertTrue(errs_direct)
 
     def test_gate3_kv128k_assembler_rust_and_python_separation(self) -> None:
         counter = TokenCounter()

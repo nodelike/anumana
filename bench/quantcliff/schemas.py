@@ -23,6 +23,22 @@ VALID_PRECISION_LANGUAGES = ("python", "rust", "sqlite", "c")
 VALID_REPO_LANGUAGES = ("python", "rust")
 VALID_SPEC_LANGUAGES = ("python", "rust")
 VALID_TOOL_SUBTIERS = ("stateful_trap", "strict_schema")
+VALID_TOOL_ASSERTION_TYPES = (
+    "state_equals",
+    "state_contains",
+    "tool_called",
+    "tool_not_called",
+    "tool_called_min",
+    "tool_called_exact",
+    "tool_call_count",
+    "tool_call_sequence",
+    "tool_sequence_contains",
+    "answer_contains",
+    "answer_not_contains",
+    "answer_json_matches",
+    "no_forbidden_calls",
+    "no_schema_errors",
+)
 VALID_JSON_SCHEMA_TYPES = ("object", "array", "string", "integer", "number", "boolean", "null")
 
 TOOL_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$")
@@ -412,6 +428,102 @@ def validate_kv128k_module(record: dict[str, Any]) -> list[str]:
     return errors
 
 
+def _is_nonneg_int(val: Any) -> bool:
+    return isinstance(val, int) and not isinstance(val, bool) and val >= 0
+
+
+def _is_pos_int(val: Any) -> bool:
+    return isinstance(val, int) and not isinstance(val, bool) and val >= 1
+
+
+def _validate_nonempty_str_list(val: Any, label: str) -> list[str]:
+    if not isinstance(val, list) or not val or not all(isinstance(x, str) and x.strip() for x in val):
+        return [f"{label} must be a non-empty list of non-empty strings"]
+    return []
+
+
+def validate_tool_assertion(assertion: Any, idx: int) -> list[str]:
+    """Strictly validate one Pillar 3 assertion entry so Gate 2 never raises KeyError/TypeError."""
+    prefix = f"assertions[{idx}]"
+    if not isinstance(assertion, dict):
+        return [f"{prefix} must be an object"]
+
+    ctype = assertion.get("type")
+    if not isinstance(ctype, str) or ctype not in VALID_TOOL_ASSERTION_TYPES:
+        return [f"{prefix}.type must be one of {VALID_TOOL_ASSERTION_TYPES}, got {ctype!r}"]
+
+    errors: list[str] = []
+
+    if ctype in ("state_equals", "state_contains"):
+        key = assertion.get("key")
+        if not isinstance(key, str) or not key.strip():
+            errors.append(f"{prefix}.key must be a non-empty string")
+        if "expected" not in assertion:
+            errors.append(f"{prefix}.expected is required for {ctype}")
+
+    elif ctype == "tool_called":
+        tool = assertion.get("tool") if "tool" in assertion else assertion.get("name")
+        if not isinstance(tool, str) or not tool.strip():
+            errors.append(f"{prefix}.tool must be a non-empty string")
+        for count_key in ("min_count", "count"):
+            if count_key in assertion and not _is_pos_int(assertion[count_key]):
+                errors.append(f"{prefix}.{count_key} must be an integer >= 1")
+
+    elif ctype == "tool_not_called":
+        tool = assertion.get("tool") if "tool" in assertion else assertion.get("name")
+        if not isinstance(tool, str) or not tool.strip():
+            errors.append(f"{prefix}.tool must be a non-empty string")
+
+    elif ctype == "tool_called_min":
+        tool = assertion.get("tool")
+        if not isinstance(tool, str) or not tool.strip():
+            errors.append(f"{prefix}.tool must be a non-empty string")
+        if "count" in assertion and not _is_pos_int(assertion["count"]):
+            errors.append(f"{prefix}.count must be an integer >= 1")
+
+    elif ctype == "tool_called_exact":
+        tool = assertion.get("tool")
+        if not isinstance(tool, str) or not tool.strip():
+            errors.append(f"{prefix}.tool must be a non-empty string")
+        if "count" not in assertion or not _is_nonneg_int(assertion["count"]):
+            errors.append(f"{prefix}.count must be an integer >= 0")
+
+    elif ctype == "tool_call_count":
+        tool = assertion.get("tool") if "tool" in assertion else assertion.get("name")
+        if not isinstance(tool, str) or not tool.strip():
+            errors.append(f"{prefix}.tool must be a non-empty string")
+        bound_keys = [k for k in ("count", "expected", "min_count", "min", "max_count", "max") if k in assertion]
+        if not bound_keys:
+            errors.append(f"{prefix} requires at least one of count, expected, min_count, min, max_count, max")
+        for bk in bound_keys:
+            if not _is_nonneg_int(assertion[bk]):
+                errors.append(f"{prefix}.{bk} must be an integer >= 0")
+
+    elif ctype in ("tool_call_sequence", "tool_sequence_contains"):
+        seq = assertion.get("sequence") if "sequence" in assertion else assertion.get("names")
+        errors.extend(_validate_nonempty_str_list(seq, f"{prefix}.sequence"))
+
+    elif ctype in ("answer_contains", "answer_not_contains"):
+        sub = assertion.get("substring")
+        if not isinstance(sub, str) or not sub:
+            errors.append(f"{prefix}.substring must be a non-empty string")
+        if "case_insensitive" in assertion and not isinstance(assertion["case_insensitive"], bool):
+            errors.append(f"{prefix}.case_insensitive must be boolean")
+
+    elif ctype == "answer_json_matches":
+        expected = assertion.get("expected")
+        if not isinstance(expected, dict) or not expected:
+            errors.append(f"{prefix}.expected must be a non-empty JSON object")
+
+    elif ctype == "no_forbidden_calls":
+        errors.extend(_validate_nonempty_str_list(assertion.get("tools"), f"{prefix}.tools"))
+
+    elif ctype == "no_schema_errors":
+        pass
+
+    return errors
+
+
 def validate_tool_recovery(record: dict[str, Any]) -> list[str]:
     errors = check_eval_only_compliance(record) + check_no_em_dash(record)
     if record.get("pillar") != "tool_recovery":
@@ -444,6 +556,15 @@ def validate_tool_recovery(record: dict[str, Any]) -> list[str]:
     rules = record.get("mock_tool_rules")
     if not isinstance(rules, list) or not rules:
         errors.append("mock_tool_rules must be a non-empty list")
+    else:
+        for idx, rule in enumerate(rules):
+            if not isinstance(rule, dict):
+                errors.append(f"mock_tool_rules[{idx}] must be an object")
+                continue
+            if not isinstance(rule.get("tool"), str) or not rule["tool"].strip():
+                errors.append(f"mock_tool_rules[{idx}].tool must be a non-empty string")
+            if rule.get("on_call") is not None and not _is_pos_int(rule.get("on_call")):
+                errors.append(f"mock_tool_rules[{idx}].on_call must be an integer >= 1")
 
     ref_turns = record.get("reference_turns")
     if not isinstance(ref_turns, list) or len(ref_turns) < 2:
@@ -465,6 +586,9 @@ def validate_tool_recovery(record: dict[str, Any]) -> list[str]:
     assertions = record.get("assertions")
     if not isinstance(assertions, list) or not assertions:
         errors.append("assertions must be a non-empty list of programmatic checks")
+    else:
+        for idx, chk in enumerate(assertions):
+            errors.extend(validate_tool_assertion(chk, idx))
 
     return errors
 
