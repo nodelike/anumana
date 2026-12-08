@@ -17,7 +17,7 @@ from typing import Any, Callable
 from .config import (
     ANTHROPIC_API_BASE,
     ANTHROPIC_API_VERSION,
-    BATCH_PRICING,
+    DEFAULT_FULL_BUDGET_USD,
     DEFAULT_STATE_DIR,
     TOKENIZER_INFLATION_FACTOR,
     USER_AGENT,
@@ -26,6 +26,7 @@ from .config import (
     default_budget_for_wave,
     estimate_text_tokens,
     load_anthropic_api_key,
+    normalize_model_id,
     redact_secret,
 )
 from .prompts import build_wave_requests
@@ -35,8 +36,16 @@ class BudgetExceededError(RuntimeError):
     """Raised when projected or cumulative batch spend exceeds the configured USD ceiling."""
 
 
+class PendingIntentError(RuntimeError):
+    """Raised when an unreconciled 'submitting' intent exists in the ledger."""
+
+
 class AnthropicBatchError(RuntimeError):
     """Raised when the Anthropic Message Batches API returns an error."""
+
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
 
 
 def _utc_now_iso() -> str:
@@ -75,7 +84,7 @@ def estimate_requests_cost(
 
     Applies the 1.3x Claude 5.5 tokenizer inflation factor and models 1-hour prompt
     caching (first call per workload writes cache at 2.0x batch input; cached reads
-    bill at 0.05x batch input = 0.025x standard input).
+    bill at 0.05x batch input on Opus/Sonnet and 0.10x on Haiku).
     """
     by_workload: dict[str, dict[str, Any]] = {}
 
@@ -99,12 +108,13 @@ def estimate_requests_cost(
 
         n = len(pairs)
         sys_tokens_per_call = estimate_text_tokens(_extract_system_text(pairs[0][0]["params"]), apply_inflation=True)
-        user_tokens_sum = sum(
+        user_tokens_list = [
             estimate_text_tokens(_extract_user_text(req["params"]), apply_inflation=True)
             for req, _ in pairs
-        )
+        ]
+        user_tokens_sum = sum(user_tokens_list)
+        max_prompt_per_call = sys_tokens_per_call + (max(user_tokens_list) if user_tokens_list else 0)
 
-        # Model 1h prompt caching: first request writes cache, remaining follow cache_hit_rate
         if n <= 1:
             cache_write_tok = sys_tokens_per_call * n
             cache_read_tok = 0
@@ -127,6 +137,7 @@ def estimate_requests_cost(
             cache_write_1h_tokens=cache_write_tok,
             cache_read_tokens=cache_read_tok,
             output_tokens=out_tok,
+            prompt_tokens_for_tier=max_prompt_per_call,
         )
 
         by_workload[wl] = {
@@ -223,6 +234,7 @@ def partition_into_chunks(
                     "workload_id": wl,
                     "chunk_index": offset // chunk_size,
                     "chunk_hash": _chunk_hash(reqs),
+                    "custom_ids": [str(r["custom_id"]) for r in reqs],
                     "requests": reqs,
                     "metas": metas,
                 }
@@ -230,8 +242,11 @@ def partition_into_chunks(
     return chunks
 
 
+_INACTIVE_STATUSES = frozenset({"canceled", "cancelled", "errored", "failed_pre_post"})
+
+
 class WaveLedger:
-    """Resumable JSON ledger tracking submitted chunks, batch IDs, downloads, and spend."""
+    """Resumable JSON ledger tracking pre-POST intents, submitted custom_ids, batches, and cumulative spend."""
 
     def __init__(self, state_dir: Path | str = DEFAULT_STATE_DIR) -> None:
         self.state_dir = Path(state_dir)
@@ -240,8 +255,12 @@ class WaveLedger:
 
     def _load(self) -> dict[str, Any]:
         if self.ledger_path.exists():
-            return json.loads(self.ledger_path.read_text(encoding="utf-8"))
-        return {"version": 1, "created_at": _utc_now_iso(), "waves": {}, "batches": {}}
+            loaded = json.loads(self.ledger_path.read_text(encoding="utf-8"))
+            loaded.setdefault("waves", {})
+            loaded.setdefault("batches", {})
+            loaded.setdefault("intents", {})
+            return loaded
+        return {"version": 2, "created_at": _utc_now_iso(), "waves": {}, "batches": {}, "intents": {}}
 
     def save(self) -> None:
         self.state_dir.mkdir(parents=True, exist_ok=True)
@@ -249,11 +268,79 @@ class WaveLedger:
         tmp.write_text(json.dumps(self.data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         os.replace(tmp, self.ledger_path)
 
+    def pending_intents(self) -> list[dict[str, Any]]:
+        return [
+            rec
+            for rec in (self.data.get("intents") or {}).values()
+            if rec.get("status") == "submitting"
+        ]
+
+    def begin_submission_intent(
+        self,
+        *,
+        wave: str,
+        workload_id: str,
+        chunk_index: int,
+        chunk_hash: str,
+        custom_ids: list[str],
+        projected_usd: float,
+    ) -> None:
+        """Persist a 'submitting' intent BEFORE calling POST /v1/messages/batches."""
+        self.data.setdefault("intents", {})[chunk_hash] = {
+            "wave": wave,
+            "workload_id": workload_id,
+            "chunk_index": chunk_index,
+            "chunk_hash": chunk_hash,
+            "custom_ids": list(custom_ids),
+            "request_count": len(custom_ids),
+            "projected_usd": round(projected_usd, 4),
+            "status": "submitting",
+            "started_at": _utc_now_iso(),
+        }
+        self.save()
+
+    def clear_intent(self, chunk_hash: str) -> None:
+        intents = self.data.get("intents") or {}
+        if chunk_hash in intents:
+            del intents[chunk_hash]
+            self.save()
+
+    def active_custom_ids(self) -> dict[str, str]:
+        """Map every active submitted or submitting custom_id -> batch_id (or 'submitting:<hash>')."""
+        mapping: dict[str, str] = {}
+        for bid, b in (self.data.get("batches") or {}).items():
+            if str(b.get("processing_status") or "") in _INACTIVE_STATUSES:
+                continue
+            for cid in b.get("custom_ids") or []:
+                mapping[str(cid)] = str(bid)
+        for chash, intent in (self.data.get("intents") or {}).items():
+            if intent.get("status") == "submitting":
+                for cid in intent.get("custom_ids") or []:
+                    mapping[str(cid)] = f"submitting:{chash}"
+        return mapping
+
+    def total_committed_usd(self) -> float:
+        """Cumulative spend across all waves: actual USD for downloaded batches + projected for active/submitting."""
+        total = 0.0
+        for b in (self.data.get("batches") or {}).values():
+            status = str(b.get("processing_status") or "")
+            if status in _INACTIVE_STATUSES:
+                continue
+            usage = b.get("usage_summary")
+            if isinstance(usage, dict) and isinstance(usage.get("actual_usd"), (int, float)):
+                total += float(usage["actual_usd"])
+            else:
+                total += float(b.get("projected_usd") or 0.0)
+        for intent in self.pending_intents():
+            total += float(intent.get("projected_usd") or 0.0)
+        return round(total, 6)
+
     def find_submitted_chunk(self, wave: str, chunk_hash: str) -> dict[str, Any] | None:
-        wave_entry = self.data.get("waves", {}).get(wave) or {}
-        for rec in wave_entry.get("chunks", []):
-            if rec.get("chunk_hash") == chunk_hash and rec.get("status") not in ("canceled", "cancelled", "errored"):
-                return rec
+        # Check across ALL waves for identical chunk_hash to handle wave aliases
+        for wave_entry in (self.data.get("waves") or {}).values():
+            for rec in wave_entry.get("chunks", []):
+                if rec.get("chunk_hash") == chunk_hash and rec.get("status") not in _INACTIVE_STATUSES:
+                    return rec
         return None
 
     def record_submission(
@@ -263,6 +350,7 @@ class WaveLedger:
         workload_id: str,
         chunk_index: int,
         chunk_hash: str,
+        custom_ids: list[str],
         batch_response: dict[str, Any],
         request_count: int,
         projected_usd: float,
@@ -275,6 +363,7 @@ class WaveLedger:
             "workload_id": workload_id,
             "chunk_index": chunk_index,
             "chunk_hash": chunk_hash,
+            "custom_ids": list(custom_ids),
             "batch_id": batch_id,
             "request_count": request_count,
             "projected_usd": round(projected_usd, 4),
@@ -289,6 +378,7 @@ class WaveLedger:
             "wave": wave,
             "workload_id": workload_id,
             "chunk_hash": chunk_hash,
+            "custom_ids": list(custom_ids),
             "request_count": request_count,
             "projected_usd": round(projected_usd, 4),
             "processing_status": batch_response.get("processing_status", "in_progress"),
@@ -298,6 +388,8 @@ class WaveLedger:
             "usage_summary": None,
             "updated_at": _utc_now_iso(),
         }
+        # Clear any pre-POST intent for this chunk now that batch_id is persisted
+        (self.data.get("intents") or {}).pop(chunk_hash, None)
         self.save()
 
     def update_batch(self, batch_id: str, batch_response: dict[str, Any]) -> None:
@@ -355,13 +447,15 @@ class AnthropicBatchClient:
             self._api_key = load_anthropic_api_key(key_file=self._key_file)
         return self._api_key
 
-    def _headers(self) -> dict[str, str]:
-        return {
-            "x-api-key": self._require_key(),
+    def _headers(self, *, include_content_type: bool = False) -> dict[str, str]:
+        headers = {
+            "Authorization": f"Bearer {self._require_key()}",
             "anthropic-version": self.api_version,
-            "content-type": "application/json",
             "user-agent": USER_AGENT,
         }
+        if include_content_type:
+            headers["content-type"] = "application/json"
+        return headers
 
     def _request_json(
         self,
@@ -371,7 +465,12 @@ class AnthropicBatchClient:
     ) -> dict[str, Any]:
         url = path_or_url if path_or_url.startswith(("http://", "https://")) else f"{self.api_base}{path_or_url}"
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
-        req = urllib.request.Request(url, data=data, headers=self._headers(), method=method)
+        req = urllib.request.Request(
+            url,
+            data=data,
+            headers=self._headers(include_content_type=(payload is not None)),
+            method=method,
+        )
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 raw = resp.read().decode("utf-8")
@@ -388,7 +487,7 @@ class AnthropicBatchClient:
                 except Exception:
                     pass
             msg = f"Anthropic API HTTP {exc.code} on {method} {path_or_url}: {body[:500]}"
-            raise AnthropicBatchError(redact_secret(msg, self._api_key)) from None
+            raise AnthropicBatchError(redact_secret(msg, self._api_key), status_code=exc.code) from None
         except Exception as exc:
             msg = f"Anthropic API request failed on {method} {path_or_url}: {exc}"
             raise AnthropicBatchError(redact_secret(msg, self._api_key)) from None
@@ -474,7 +573,7 @@ class AnthropicBatchClient:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = out_path.with_suffix(out_path.suffix + ".tmp")
 
-        req = urllib.request.Request(url, headers=self._headers(), method="GET")
+        req = urllib.request.Request(url, headers=self._headers(include_content_type=False), method="GET")
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 raw_bytes = resp.read()
@@ -490,7 +589,7 @@ class AnthropicBatchClient:
                 except Exception:
                     pass
             msg = f"Anthropic results download HTTP {exc.code} for {batch_id}: {body[:400]}"
-            raise AnthropicBatchError(redact_secret(msg, self._api_key)) from None
+            raise AnthropicBatchError(redact_secret(msg, self._api_key), status_code=exc.code) from None
         except Exception as exc:
             msg = f"Anthropic results download failed for {batch_id}: {exc}"
             raise AnthropicBatchError(redact_secret(msg, self._api_key)) from None
@@ -500,26 +599,120 @@ class AnthropicBatchClient:
         return summarize_batch_jsonl(out_path)
 
 
-_FENCE_RE = re.compile(r"```(?:json)?\s*\n(.*?)\n```", re.DOTALL)
+def reconcile_submitting_intents(
+    client: AnthropicBatchClient,
+    ledger: WaveLedger,
+    *,
+    limit: int = 100,
+) -> dict[str, Any]:
+    """Reconcile any 'submitting' ledger intents against GET /v1/messages/batches.
+
+    Matches unknown remote batches created after an intent's timestamp with matching
+    request counts, or clears stale intents when no corresponding remote batch exists.
+    """
+    pending = ledger.pending_intents()
+    if not pending:
+        return {"reconciled": 0, "matched": [], "cleared": []}
+
+    remote_resp = client.list_batches(limit=limit)
+    remote_batches = list(remote_resp.get("data") or [])
+    known_ids = set((ledger.data.get("batches") or {}).keys())
+    unknown_remote = [b for b in remote_batches if str(b.get("id") or "") not in known_ids]
+
+    matched: list[dict[str, str]] = []
+    cleared: list[str] = []
+
+    for intent in pending:
+        chash = str(intent["chunk_hash"])
+        req_count = int(intent.get("request_count") or 0)
+        started_at = str(intent.get("started_at") or "")
+        found = None
+        for rb in unknown_remote:
+            counts = rb.get("request_counts") or {}
+            rb_total = sum(int(v) for v in counts.values() if isinstance(v, int))
+            rb_created = str(rb.get("created_at") or "")
+            if rb_total == req_count and (not rb_created or not started_at or rb_created >= started_at):
+                found = rb
+                break
+        if found is not None:
+            unknown_remote.remove(found)
+            ledger.record_submission(
+                wave=str(intent["wave"]),
+                workload_id=str(intent["workload_id"]),
+                chunk_index=int(intent["chunk_index"]),
+                chunk_hash=chash,
+                custom_ids=list(intent.get("custom_ids") or []),
+                batch_response=found,
+                request_count=req_count,
+                projected_usd=float(intent.get("projected_usd") or 0.0),
+            )
+            matched.append({"chunk_hash": chash, "batch_id": str(found["id"])})
+        else:
+            ledger.clear_intent(chash)
+            cleared.append(chash)
+
+    return {"reconciled": len(pending), "matched": matched, "cleared": cleared}
+
+
+def _strip_outer_markdown_fence(text: str) -> str:
+    """Strip one outer markdown code fence greedily so embedded backticks inside JSON strings stay intact."""
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?[ \t]*\r?\n", "", cleaned, count=1)
+        cleaned = re.sub(r"\r?\n```[ \t]*$", "", cleaned, count=1)
+        cleaned = cleaned.strip()
+    return cleaned
+
+
+def _slice_balanced_json_object(text: str) -> str | None:
+    """Find the outermost balanced {...} JSON object ignoring braces inside string literals."""
+    start = text.find("{")
+    if start == -1:
+        return None
+    depth = 0
+    in_str = False
+    escaped = False
+    for idx in range(start, len(text)):
+        ch = text[idx]
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start : idx + 1]
+    return None
 
 
 def extract_json_from_text(text: str) -> dict[str, Any]:
-    """Parse a JSON object from model text, tolerating accidental markdown fences."""
-    cleaned = text.strip()
+    """Parse a JSON object from model text, stripping outer fences greedily and handling embedded backticks."""
+    cleaned = _strip_outer_markdown_fence(text)
     if cleaned.startswith("{"):
-        return json.loads(cleaned)
-    m = _FENCE_RE.search(cleaned)
-    if m:
-        return json.loads(m.group(1).strip())
-    first = cleaned.find("{")
-    last = cleaned.rfind("}")
-    if first != -1 and last > first:
-        return json.loads(cleaned[first : last + 1])
-    raise ValueError("No JSON object found in model output")
+        try:
+            obj = json.loads(cleaned)
+            if isinstance(obj, dict):
+                return obj
+        except ValueError:
+            pass
+    sliced = _slice_balanced_json_object(cleaned)
+    if sliced is not None:
+        obj = json.loads(sliced)
+        if isinstance(obj, dict):
+            return obj
+    raise ValueError("No valid JSON object found in model output")
 
 
 def parse_batch_result_line(line: dict[str, Any]) -> dict[str, Any]:
-    """Extract custom_id, status, model, usage, raw text, and parsed JSON from one JSONL row."""
+    """Extract custom_id, status, stop_reason, thinking metrics, model, usage, and parsed JSON."""
     custom_id = str(line.get("custom_id") or "")
     result = line.get("result") or {}
     rtype = str(result.get("type") or "unknown")
@@ -528,6 +721,9 @@ def parse_batch_result_line(line: dict[str, Any]) -> dict[str, Any]:
             "custom_id": custom_id,
             "ok": False,
             "result_type": rtype,
+            "stop_reason": None,
+            "thinking_blocks": 0,
+            "thinking_chars": 0,
             "error": result.get("error") or rtype,
             "parsed": None,
             "usage": {},
@@ -535,11 +731,21 @@ def parse_batch_result_line(line: dict[str, Any]) -> dict[str, Any]:
         }
     msg = result.get("message") or {}
     model = str(msg.get("model") or "")
+    stop_reason = msg.get("stop_reason")
     usage = dict(msg.get("usage") or {})
     text_parts: list[str] = []
+    thinking_blocks = 0
+    thinking_chars = 0
     for block in msg.get("content") or []:
-        if isinstance(block, dict) and block.get("type") == "text":
+        if not isinstance(block, dict):
+            continue
+        btype = block.get("type")
+        if btype == "text":
             text_parts.append(str(block.get("text") or ""))
+        elif btype in ("thinking", "redacted_thinking"):
+            thinking_blocks += 1
+            thinking_chars += len(str(block.get("thinking") or block.get("data") or ""))
+
     full_text = "\n".join(text_parts).strip()
     try:
         parsed = extract_json_from_text(full_text)
@@ -547,6 +753,9 @@ def parse_batch_result_line(line: dict[str, Any]) -> dict[str, Any]:
             "custom_id": custom_id,
             "ok": True,
             "result_type": "succeeded",
+            "stop_reason": stop_reason,
+            "thinking_blocks": thinking_blocks,
+            "thinking_chars": thinking_chars,
             "model": model,
             "usage": usage,
             "text": full_text,
@@ -557,6 +766,9 @@ def parse_batch_result_line(line: dict[str, Any]) -> dict[str, Any]:
             "custom_id": custom_id,
             "ok": False,
             "result_type": "json_parse_error",
+            "stop_reason": stop_reason,
+            "thinking_blocks": thinking_blocks,
+            "thinking_chars": thinking_chars,
             "model": model,
             "usage": usage,
             "text": full_text,
@@ -565,18 +777,35 @@ def parse_batch_result_line(line: dict[str, Any]) -> dict[str, Any]:
         }
 
 
-def summarize_batch_jsonl(jsonl_path: Path | str) -> dict[str, Any]:
-    """Compute exact token usage, cache hit ratio, and realized USD from a downloaded JSONL file."""
+def _extract_cache_creation_breakdown(usage: dict[str, Any]) -> tuple[int, int]:
+    """Extract (ephemeral_5m_tokens, ephemeral_1h_tokens) from usage dict."""
+    cc = usage.get("cache_creation")
+    if isinstance(cc, dict):
+        cw5 = int(cc.get("ephemeral_5m_input_tokens") or 0)
+        cw1 = int(cc.get("ephemeral_1h_input_tokens") or 0)
+        if cw5 or cw1:
+            return cw5, cw1
+    return 0, int(usage.get("cache_creation_input_tokens") or 0)
+
+
+def summarize_batch_jsonl(jsonl_path: Path | str, *, strict_models: bool = True) -> dict[str, Any]:
+    """Compute exact token usage, cache hit ratio, stop reasons, thinking metrics, and realized USD."""
     path = Path(jsonl_path)
     succeeded = 0
     failed = 0
     parse_errors = 0
+    truncated_max_tokens = 0
+    stop_reasons: dict[str, int] = {}
+    total_thinking_blocks = 0
+    total_thinking_chars = 0
     uncached_in = 0
-    cache_write = 0
+    cache_write_5m = 0
+    cache_write_1h = 0
     cache_read = 0
     out_tok = 0
     actual_usd = 0.0
     models_seen: set[str] = set()
+    unknown_models: set[str] = set()
 
     for raw_line in path.read_text(encoding="utf-8").splitlines():
         raw_line = raw_line.strip()
@@ -591,36 +820,65 @@ def summarize_batch_jsonl(jsonl_path: Path | str) -> dict[str, Any]:
         else:
             failed += 1
 
+        sr = rec.get("stop_reason")
+        if sr:
+            sr_s = str(sr)
+            stop_reasons[sr_s] = stop_reasons.get(sr_s, 0) + 1
+            if sr_s == "max_tokens":
+                truncated_max_tokens += 1
+
+        total_thinking_blocks += int(rec.get("thinking_blocks") or 0)
+        total_thinking_chars += int(rec.get("thinking_chars") or 0)
+
         usage = rec.get("usage") or {}
-        model = rec.get("model") or ""
+        model = str(rec.get("model") or "")
         if model:
             models_seen.add(model)
         u_in = int(usage.get("input_tokens") or 0)
-        u_cw = int(usage.get("cache_creation_input_tokens") or 0)
+        u_cw5, u_cw1 = _extract_cache_creation_breakdown(usage)
         u_cr = int(usage.get("cache_read_input_tokens") or 0)
         u_out = int(usage.get("output_tokens") or 0)
         uncached_in += u_in
-        cache_write += u_cw
+        cache_write_5m += u_cw5
+        cache_write_1h += u_cw1
         cache_read += u_cr
         out_tok += u_out
-        if model in BATCH_PRICING:
+
+        if model:
+            try:
+                norm_model = normalize_model_id(model)
+            except ValueError:
+                unknown_models.add(model)
+                if strict_models:
+                    raise ValueError(
+                        f"Unknown model {model!r} in {path}; refusing to bill as $0.00. "
+                        "Update BATCH_PRICING in config.py."
+                    ) from None
+                continue
             actual_usd += compute_usage_cost_usd(
-                model,
+                norm_model,
                 uncached_input_tokens=u_in,
-                cache_write_1h_tokens=u_cw,
+                cache_write_5m_tokens=u_cw5,
+                cache_write_1h_tokens=u_cw1,
                 cache_read_tokens=u_cr,
                 output_tokens=u_out,
             )
 
-    total_in = uncached_in + cache_write + cache_read
+    total_in = uncached_in + cache_write_5m + cache_write_1h + cache_read
     cache_hit_ratio = (cache_read / total_in) if total_in > 0 else 0.0
     return {
         "succeeded": succeeded,
         "failed": failed,
         "parse_errors": parse_errors,
+        "truncated_max_tokens": truncated_max_tokens,
+        "stop_reasons": stop_reasons,
+        "total_thinking_blocks": total_thinking_blocks,
+        "total_thinking_chars": total_thinking_chars,
         "models": sorted(models_seen),
+        "unknown_models": sorted(unknown_models),
         "uncached_input_tokens": uncached_in,
-        "cache_write_1h_tokens": cache_write,
+        "cache_write_5m_tokens": cache_write_5m,
+        "cache_write_1h_tokens": cache_write_1h,
         "cache_read_tokens": cache_read,
         "output_tokens": out_tok,
         "cache_hit_ratio": round(cache_hit_ratio, 4),
@@ -636,19 +894,22 @@ def submit_wave(
     state_dir: Path | str = DEFAULT_STATE_DIR,
     dry_run: bool = False,
     max_usd: float | None = None,
+    global_max_usd: float = DEFAULT_FULL_BUDGET_USD,
     chunk_size: int = 500,
     limit_per_workload: int | None = None,
     force: bool = False,
+    reconcile: bool = False,
     qa_candidates: list[dict[str, Any]] | None = None,
     repair_items: list[tuple[dict[str, Any], list[str], str]] | None = None,
 ) -> dict[str, Any]:
-    """Estimate, guard budget, partition into cached chunks, and submit a wave resumable via ledger."""
+    """Estimate, guard single-wave & cumulative budget, enforce custom_id idempotency, and submit."""
     ceiling = default_budget_for_wave(wave) if max_usd is None else float(max_usd)
     items = build_wave_requests(
         wave,
         limit_per_workload=limit_per_workload,
         qa_candidates=qa_candidates,
         repair_items=repair_items,
+        allow_synthetic_for_estimate=dry_run,
     )
     estimate = estimate_requests_cost(items)
     if estimate["total_projected_usd"] > ceiling:
@@ -672,8 +933,23 @@ def submit_wave(
     active_ledger = ledger if ledger is not None else WaveLedger(state_dir)
     active_client = client if client is not None else AnthropicBatchClient()
 
+    # Check for unreconciled pre-POST 'submitting' intents
+    if active_ledger.pending_intents():
+        if reconcile:
+            reconcile_submitting_intents(active_client, active_ledger)
+        else:
+            pending_hashes = [p["chunk_hash"] for p in active_ledger.pending_intents()]
+            raise PendingIntentError(
+                f"Ledger contains unreconciled 'submitting' intent(s) {pending_hashes}. "
+                "Re-run with --reconcile or `status --refresh` before submitting new chunks."
+            )
+
+    # Determine which chunks are genuinely new vs already covered by chunk_hash or custom_id overlap
+    active_cids = active_ledger.active_custom_ids()
+    chunks_to_submit: list[tuple[dict[str, Any], float]] = []
     submitted: list[dict[str, Any]] = []
     skipped = 0
+
     for chunk in chunks:
         existing = None if force else active_ledger.find_submitted_chunk(wave, chunk["chunk_hash"])
         if existing is not None:
@@ -684,26 +960,81 @@ def submit_wave(
                     "chunk_index": chunk["chunk_index"],
                     "batch_id": existing["batch_id"],
                     "resumed": True,
+                    "reason": "chunk_hash",
                     "status": existing.get("status", "in_progress"),
                 }
             )
             continue
 
+        if not force:
+            overlapping = {active_cids[cid] for cid in chunk["custom_ids"] if cid in active_cids}
+            if overlapping:
+                skipped += 1
+                submitted.append(
+                    {
+                        "workload_id": chunk["workload_id"],
+                        "chunk_index": chunk["chunk_index"],
+                        "batch_id": sorted(overlapping)[0],
+                        "resumed": True,
+                        "reason": "custom_id_overlap",
+                        "overlapping_batches": sorted(overlapping),
+                        "status": "already_submitted",
+                    }
+                )
+                continue
+
         chunk_est = estimate_requests_cost(list(zip(chunk["requests"], chunk["metas"])))
-        resp = active_client.create_batch(
-            chunk["requests"],
-            dry_run=False,
-            max_usd=ceiling,
-            request_metas=chunk["metas"],
+        chunks_to_submit.append((chunk, float(chunk_est["total_projected_usd"])))
+
+    # Cumulative cross-wave budget guard: committed + new_chunks_projected <= effective global ceiling
+    committed_usd = active_ledger.total_committed_usd()
+    new_projected_usd = round(sum(cost for _, cost in chunks_to_submit), 4)
+    effective_global_cap = max(global_max_usd, ceiling) if wave != "wave0-smoke" else min(global_max_usd, max(ceiling, committed_usd + ceiling))
+    # Enforce both global_max_usd ($192 default) and single-wave ceiling
+    if committed_usd + new_projected_usd > global_max_usd:
+        raise BudgetExceededError(
+            f"Cumulative spend ${committed_usd:.4f} (committed) + ${new_projected_usd:.4f} (new) = "
+            f"${committed_usd + new_projected_usd:.4f} exceeds global ceiling ${global_max_usd:.2f}. "
+            "Refusing to submit."
         )
+    if new_projected_usd > ceiling:
+        raise BudgetExceededError(
+            f"New chunks projected spend ${new_projected_usd:.4f} exceeds wave ceiling ${ceiling:.2f}."
+        )
+    _ = effective_global_cap
+
+    for chunk, chunk_cost in chunks_to_submit:
+        # Write 'submitting' intent BEFORE POST so crash/timeout cannot silently double-bill
+        active_ledger.begin_submission_intent(
+            wave=wave,
+            workload_id=chunk["workload_id"],
+            chunk_index=chunk["chunk_index"],
+            chunk_hash=chunk["chunk_hash"],
+            custom_ids=chunk["custom_ids"],
+            projected_usd=chunk_cost,
+        )
+        try:
+            resp = active_client.create_batch(
+                chunk["requests"],
+                dry_run=False,
+                max_usd=ceiling,
+                request_metas=chunk["metas"],
+            )
+        except AnthropicBatchError as exc:
+            # Definitive 4xx client rejection means Anthropic did not create the batch -> clear intent
+            if exc.status_code is not None and 400 <= exc.status_code < 500 and exc.status_code != 408 and exc.status_code != 429:
+                active_ledger.clear_intent(chunk["chunk_hash"])
+            raise
+
         active_ledger.record_submission(
             wave=wave,
             workload_id=chunk["workload_id"],
             chunk_index=chunk["chunk_index"],
             chunk_hash=chunk["chunk_hash"],
+            custom_ids=chunk["custom_ids"],
             batch_response=resp,
             request_count=len(chunk["requests"]),
-            projected_usd=chunk_est["total_projected_usd"],
+            projected_usd=chunk_cost,
         )
         submitted.append(
             {
@@ -719,6 +1050,8 @@ def submit_wave(
         "wave": wave,
         "dry_run": False,
         "max_usd": ceiling,
+        "committed_usd_before": committed_usd,
+        "committed_usd_after": active_ledger.total_committed_usd(),
         "chunk_count": len(chunks),
         "estimate": estimate,
         "submitted_batches": submitted,

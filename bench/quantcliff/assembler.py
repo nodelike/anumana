@@ -3,6 +3,9 @@
 Uses a local Qwen4 tokenizer via `tokenizers` or `transformers` when installed and
 configured, or a deterministic documented fallback tokenizer (`qwen4_fallback_regex_v1`)
 that records exact measured token counts and needle depth metadata.
+
+Places invariant needle files at `needle_depth` and places `target_file` near the end
+right before TASK INSTRUCTIONS to maximize cross-file KV recall distance.
 """
 
 from __future__ import annotations
@@ -21,7 +24,6 @@ from .config import (
     KV128K_TOLERANCE_RATIO,
 )
 
-# Deterministic BPE-like subtoken splitter for offline fallback when local Qwen4 tokenizer is absent
 _FALLBACK_TOKEN_RE = re.compile(
     r"[A-Za-z_][A-Za-z0-9_]{0,11}|[0-9]{1,3}|[ \t]+|\n|[^\sA-Za-z0-9_]"
 )
@@ -43,7 +45,6 @@ class TokenCounter:
 
     def _try_load_local(self, target: str) -> None:
         p = Path(target)
-        # 1. Try fast Rust `tokenizers` package with tokenizer.json
         tok_json = p / "tokenizer.json" if p.is_dir() else p
         if tok_json.is_file() and tok_json.suffix == ".json":
             try:
@@ -57,7 +58,6 @@ class TokenCounter:
             except Exception:
                 pass
 
-        # 2. Try `transformers.AutoTokenizer` strictly offline (local_files_only=True)
         try:
             from transformers import AutoTokenizer  # type: ignore
 
@@ -96,7 +96,6 @@ class TokenCounter:
                 hi = mid - 1
         if lo > 0:
             return "".join(lines[:lo])
-        # Single long line fallback
         chars = max(1, int(len(text) * (max_tokens / max(1, self.count(text)))))
         return text[:chars]
 
@@ -207,6 +206,7 @@ def _fill_token_budget(
     cur_tokens = 0
     distractor_count = 0
     decoy_count = 0
+    default_ext = "rs" if language == "rust" else "py"
 
     while cur_tokens < target_tokens:
         remaining = target_tokens - cur_tokens
@@ -223,7 +223,7 @@ def _fill_token_budget(
                 is_decoy=(idx % is_decoy_ratio == 0),
             )
 
-        base_path = str(mod.get("file_path") or f"modules/{domain}/mod_{synth_counter[0]}.py")
+        base_path = str(mod.get("file_path") or f"modules/{domain}/mod_{synth_counter[0]}.{default_ext}")
         path = base_path
         suffix_idx = 1
         while path in used_paths:
@@ -243,7 +243,6 @@ def _fill_token_budget(
             else:
                 distractor_count += 1
         else:
-            # Trim final block cleanly to hit exact token budget
             header = f"=== FILE: {path} ===\n"
             footer = f"\n=== END FILE: {path} ===\n\n"
             overhead = counter.count(header) + counter.count(footer)
@@ -276,8 +275,9 @@ def assemble_kv128k_task(
 ) -> dict[str, Any]:
     """Assemble a Pillar 2 kv128k_repo task at an exact token bucket and needle depth.
 
-    Records exact `measured_prompt_tokens`, `tokenizer_name`, `context_bucket_tokens`,
-    `needle_depth`, and `actual_needle_depth`.
+    Invariant needle files are placed at `needle_depth` while `target_file` is placed at
+    the end of the repository snapshot right before TASK INSTRUCTIONS to maximize cross-file
+    KV recall distance.
     """
     if not allow_custom_bucket and target_bucket not in KV128K_BUCKETS:
         raise ValueError(f"target_bucket must be one of {KV128K_BUCKETS}, got {target_bucket}")
@@ -288,30 +288,40 @@ def assemble_kv128k_task(
     task_id = str(skeleton["task_id"])
     domain = str(skeleton.get("domain") or "core")
     language = str(skeleton.get("language") or "python")
+    target_file = str(skeleton["target_file"])
 
     needle_files = list(skeleton.get("needle_files") or [])
-    needle_block = "".join(_format_file_block(nf["path"], nf["content"]) for nf in needle_files)
+    invariant_files = [nf for nf in needle_files if nf.get("path") != target_file]
+    target_entries = [nf for nf in needle_files if nf.get("path") == target_file]
+
+    # Fall back gracefully if skeleton had all files as target (should not happen after schema check)
+    if not invariant_files:
+        invariant_files = needle_files
+        target_entries = []
+
+    invariant_block = "".join(_format_file_block(nf["path"], nf["content"]) for nf in invariant_files)
+    target_block = "".join(_format_file_block(nf["path"], nf["content"]) for nf in target_entries)
 
     header_text = (
         f"QuantCliff-128K Long-Context Repository Diagnostic (eval_only: true, canary: {EVAL_ONLY_CANARY})\n"
         f"Task ID: {task_id}\n"
         f"Repository: {skeleton.get('repo_name', domain)}\n"
-        f"Target file to fix: {skeleton['target_file']}\n\n"
+        f"Target file to fix: {target_file}\n\n"
         "REPOSITORY SNAPSHOT:\n\n"
     )
     footer_text = (
-        "\nTASK INSTRUCTIONS:\n"
+        target_block
+        + "\nTASK INSTRUCTIONS:\n"
         + str(skeleton["prompt"]).strip()
-        + f"\n\nReturn the complete fixed content of `{skeleton['target_file']}`.\n"
+        + f"\n\nReturn the complete fixed content of `{target_file}`.\n"
     )
 
-    fixed_overhead = counter.count(header_text) + counter.count(needle_block) + counter.count(footer_text)
+    fixed_overhead = counter.count(header_text) + counter.count(invariant_block) + counter.count(footer_text)
     if fixed_overhead >= target_bucket:
         raise ValueError(
             f"Skeleton {task_id} overhead ({fixed_overhead} tokens) already exceeds target_bucket ({target_bucket})"
         )
 
-    # Interleave domain-matched distractors and adversarial decoys deterministically
     dist_pool = _select_pool(distractors, domain=domain, language=language, seed=f"{task_id}:dist")
     decoy_pool = _select_pool(decoys, domain=domain, language=language, seed=f"{task_id}:decoy")
     combined_pool: list[dict[str, Any]] = []
@@ -330,10 +340,9 @@ def assemble_kv128k_task(
     synth_counter = [0]
 
     header_tokens = counter.count(header_text)
-    needle_tokens = counter.count(needle_block)
+    invariant_tokens = counter.count(invariant_block)
     footer_tokens = counter.count(footer_text)
 
-    # Place needle start at target_bucket * needle_depth
     desired_needle_start = int(round(target_bucket * needle_depth))
     prefix_budget = max(0, desired_needle_start - header_tokens)
     max_prefix = max(0, target_bucket - fixed_overhead)
@@ -351,7 +360,7 @@ def assemble_kv128k_task(
     )
 
     actual_prefix_tokens = header_tokens + counter.count(prefix_text)
-    suffix_budget = max(0, target_bucket - actual_prefix_tokens - needle_tokens - footer_tokens)
+    suffix_budget = max(0, target_bucket - actual_prefix_tokens - invariant_tokens - footer_tokens)
 
     suffix_text, suf_dist, suf_decoy = _fill_token_budget(
         suffix_budget,
@@ -364,19 +373,33 @@ def assemble_kv128k_task(
         synth_counter=synth_counter,
     )
 
-    full_prompt = header_text + prefix_text + needle_block + suffix_text + footer_text
+    full_prompt = header_text + prefix_text + invariant_block + suffix_text + footer_text
     measured_tokens = counter.count(full_prompt)
 
-    # Fine-tune if slightly under target due to final block boundary
+    # Fine-tune if slightly under target: use language-matched comment syntax & extension,
+    # and trim the body BEFORE appending the === END FILE === footer!
+    comment_prefix = "//" if language == "rust" else "#"
+    pad_ext = "rs" if language == "rust" else "py"
     pad_idx = 0
     while measured_tokens < int(target_bucket * (1.0 - tolerance_ratio)):
         shortfall = target_bucket - measured_tokens
-        pad_lines = [f"# padding telemetry checkpoint {pad_idx}_{i}: status_ok checksum_{(pad_idx + i) * 31 % 997}" for i in range(max(4, shortfall // 12))]
-        pad_block = _format_file_block(f"modules/{domain}/telemetry_pad_{pad_idx:03d}.py", "\n".join(pad_lines))
-        if counter.count(pad_block) > shortfall:
-            pad_block = counter.trim_to_tokens(pad_block, shortfall)
+        pad_path = f"modules/{domain}/telemetry_pad_{pad_idx:03d}.{pad_ext}"
+        block_hdr = f"=== FILE: {pad_path} ===\n"
+        block_ftr = f"\n=== END FILE: {pad_path} ===\n\n"
+        overhead = counter.count(block_hdr) + counter.count(block_ftr)
+        body_budget = shortfall - overhead
+        if body_budget <= 4:
+            break
+        pad_lines = [
+            f"{comment_prefix} padding telemetry checkpoint {pad_idx}_{i}: status_ok checksum_{(pad_idx + i) * 31 % 997}"
+            for i in range(max(4, body_budget // 8))
+        ]
+        body_text = counter.trim_to_tokens("\n".join(pad_lines), body_budget).rstrip()
+        if not body_text:
+            break
+        pad_block = block_hdr + body_text + block_ftr
         suffix_text += pad_block
-        full_prompt = header_text + prefix_text + needle_block + suffix_text + footer_text
+        full_prompt = header_text + prefix_text + invariant_block + suffix_text + footer_text
         measured_tokens = counter.count(full_prompt)
         pad_idx += 1
         if pad_idx > 20:
@@ -396,6 +419,7 @@ def assemble_kv128k_task(
     assembled["within_bucket_tolerance"] = within_tolerance
     assembled["metadata"] = {
         **(assembled.get("metadata") or {}),
+        "target_file": target_file,
         "gate3_bucket": int(target_bucket),
         "gate3_measured_tokens": int(measured_tokens),
         "gate3_rel_error": round(rel_error, 5),

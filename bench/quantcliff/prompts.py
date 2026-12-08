@@ -1,8 +1,9 @@
-"""Deterministic seed matrix and cached prompt builder for QuantCliff-128K Waves 0 to 2.
+"""Deterministic mixed-radix seed matrix and cached prompt builder for QuantCliff-128K Waves 0 to 2.
 
 Every shared system prompt exceeds 600 tokens and carries 1-hour ephemeral cache_control
 so Anthropic Message Batches prompt caching (512-token minimum on Claude 5.5) triggers
-reliably across all waves.
+reliably across all waves. All 5,950 Wave 1 requests receive strictly unique multi-axis
+seed tuples with zero modular aliasing.
 """
 
 from __future__ import annotations
@@ -13,10 +14,12 @@ from typing import Any
 
 from .config import (
     EVAL_ONLY_CANARY,
+    HAIKU_MAX_QA_PROMPT_TOKENS,
     INFERENCE_GEO,
     PROMPT_CACHE_CONTROL,
     WAVE_PROFILES,
     WORKLOAD_TIERS,
+    estimate_text_tokens,
 )
 
 # Common compliance and quality header repeated cleanly across pillar system prompts
@@ -69,9 +72,9 @@ SYSTEM_PROMPTS: dict[str, str] = {
         "rounding confusion, wrong memory ordering or lock scope, missing NULL/empty handling, or "
         "accidental float precision loss on 53-bit+ integers.\n"
         "5. Verification contract: `reference_solution` MUST pass 100% of `test_suite`; an empty or "
-        "no-op stub MUST fail `test_suite`; and EVERY mutant in `mutants` MUST fail `test_suite` "
-        "(mutation_kill_rate == 1.0). Never include trivial syntax-broken mutants: every mutant MUST "
-        "parse and compile cleanly so it tests semantic precision.\n"
+        "no-op stub MUST fail `test_suite`; and EVERY mutant in `mutants` MUST compile cleanly and "
+        "fail `test_suite` at runtime (mutation_kill_rate == 1.0). Never include syntax-broken or "
+        "uncompilable mutants.\n"
         "LANGUAGE HARNESS CONVENTIONS:\n"
         "- Python: `reference_solution` defines the required entrypoint(s). `test_suite` imports from "
         "`solution` (e.g., `import solution`) and ends with assertions or `unittest` checks that exit "
@@ -84,8 +87,10 @@ SYSTEM_PROMPTS: dict[str, str] = {
         "receives `SOLUTION_SQL` via `solution_sql.py`, executes setup + `SOLUTION_SQL`, and asserts "
         "exact output rows.\n"
         "- C: `reference_solution` is valid ISO C11 implementation code defining the requested function(s). "
-        "`test_suite` is ISO C11 test code containing `int main(void)` appended to `reference_solution`, "
-        "compiled with `cc -O2 -Wall -Werror` and returning 0 on pass and non-zero on failure.\n"
+        "For C concurrency or atomics tasks, use `<stdatomic.h>` and `<pthread.h>` ONLY; NEVER include "
+        "`<threads.h>` (not available on macOS Apple libc). `test_suite` is ISO C11 test code containing "
+        "`int main(void)` appended to `reference_solution`, compiled with `cc -std=c11 -O2 -Wall -Werror` "
+        "(with `-lpthread -lm` when needed) and returning 0 on pass and non-zero on failure.\n"
         "REQUIRED JSON OUTPUT SCHEMA:\n"
         "{\n"
         "  \"task_id\": \"<provided task_id>\",\n"
@@ -116,25 +121,26 @@ SYSTEM_PROMPTS: dict[str, str] = {
         "and 128K token repositories surrounded by domain-matched distractor modules and adversarial "
         "decoys at needle depths 10%, 35%, 65%, and 90%.\n"
         "DESIGN REQUIREMENTS:\n"
-        "1. Create at least 3 tightly coupled repository files in `needle_files`: for example, a "
-        "configuration/constants or protocol spec module, a helper/policy invariant module, and the "
-        "buggy `target_file` whose behavior violates a cross-file invariant defined across the other "
-        "needle files.\n"
+        "1. Create at least 3 tightly coupled repository files in `needle_files`: a configuration or "
+        "protocol spec module, a helper/policy invariant module, and the buggy `target_file` whose "
+        "behavior violates a cross-file invariant defined across the other needle files.\n"
         "2. The bug MUST be impossible to solve from the prompt or `target_file` alone: the model "
         "under test MUST recall exact constants, flags, ordering rules, schema field names, or state "
         "transition invariants buried inside the other `needle_files`.\n"
-        "3. Every file in `needle_files` must be clean, realistic, idiomatic Python or Rust code with "
-        "relative paths under a cohesive package directory (for example `src/config.py`, `src/policy.py`, "
-        "`src/engine.py`). Avoid absolute paths or parent traversal (`..`).\n"
-        "4. `reference_solution` MUST be a JSON object mapping `target_file` (or multiple relative paths) "
-        "to the complete fixed file content. All unchanged needle files remain as provided.\n"
-        "5. `test_suite` MUST import the repository package cleanly from the workspace root, verify the "
-        "cross-file invariant end-to-end, pass on `reference_solution`, fail on the original buggy "
-        "`target_file` (and on an empty stub), and kill BOTH buggy `mutants`.\n"
-        "6. Each mutant in `mutants` MUST be a subtle near-miss fix (for example, fixing one cross-file "
-        "constant while ignoring the second invariant, or inverting a boundary condition) that parses "
-        "cleanly yet fails `test_suite`.\n"
-        "7. List the exact cross-file invariants in `invariants` so downstream assembly and QA checks "
+        "3. `target_file` MUST be one of the paths in `needle_files`. Both `reference_solution` and "
+        "every mutant's `files` map MUST strictly patch ONLY `target_file` (single-file fix contract).\n"
+        "4. LANGUAGE LAYOUT CONVENTIONS:\n"
+        "   - Python: use a clean package under `src/` (including `src/__init__.py`, `src/config.py`, "
+        "`src/policy.py`, and buggy `target_file` such as `src/engine.py`). `test_suite` imports from "
+        "`src.*` cleanly from the workspace root.\n"
+        "   - Rust: `needle_files` MUST include `src/lib.rs` declaring `pub mod ...;` for every sibling "
+        "module (for example `pub mod config; pub mod policy; pub mod engine;` corresponding to "
+        "`src/config.rs`, `src/policy.rs`, `src/engine.rs`). `target_file` is the buggy module (such as "
+        "`src/engine.rs`). `test_suite` is a `#[cfg(test)] mod tests { use super::*; ... }` block that "
+        "our harness appends to `src/lib.rs` and compiles with `rustc --test --edition 2021 src/lib.rs`.\n"
+        "5. `test_suite` MUST pass on `reference_solution`, fail on the original buggy `target_file` "
+        "(and on an empty stub), and kill BOTH compilable buggy `mutants` at runtime.\n"
+        "6. List the exact cross-file invariants in `invariants` so downstream assembly and QA checks "
         "can verify there is zero shortcut leakage in the user prompt.\n"
         "REQUIRED JSON OUTPUT SCHEMA:\n"
         "{\n"
@@ -153,10 +159,10 @@ SYSTEM_PROMPTS: dict[str, str] = {
         "    {\"path\": \"<target_file>\", \"role\": \"buggy_target\", \"content\": \"<buggy source code>\"}\n"
         "  ],\n"
         "  \"reference_solution\": {\"<target_file>\": \"<fixed source code>\"},\n"
-        "  \"test_suite\": \"<executable test suite importing from repo root>\",\n"
+        "  \"test_suite\": \"<executable test suite>\",\n"
         "  \"mutants\": [\n"
-        "    {\"id\": \"m1\", \"bug_description\": \"<partial fix bug>\", \"files\": {\"<target_file>\": \"<buggy code>\"}},\n"
-        "    {\"id\": \"m2\", \"bug_description\": \"<wrong invariant bug>\", \"files\": {\"<target_file>\": \"<buggy code>\"}}\n"
+        "    {\"id\": \"m1\", \"bug_description\": \"<partial fix bug>\", \"files\": {\"<target_file>\": \"<compilable buggy code>\"}},\n"
+        "    {\"id\": \"m2\", \"bug_description\": \"<wrong invariant bug>\", \"files\": {\"<target_file>\": \"<compilable buggy code>\"}}\n"
         "  ],\n"
         "  \"invariants\": [\"<invariant 1>\", \"<invariant 2>\"],\n"
         "  \"eval_only\": true,\n"
@@ -171,7 +177,8 @@ SYSTEM_PROMPTS: dict[str, str] = {
         "attention dilution and retrieval drift when surrounded by realistic production code.\n"
         "DESIGN REQUIREMENTS:\n"
         "1. Generate a cohesive, syntactically valid, production-quality module (approximately 180 to "
-        "320 lines of idiomatic Python or Rust code) matching the requested domain and subsystem.\n"
+        "320 lines of idiomatic Python or Rust code) matching the requested domain, subsystem, and "
+        "architectural style.\n"
         "2. Include realistic data structures, docstrings, validation helpers, error types, state "
         "transitions, serialization helpers, and internal constants so the token distribution matches "
         "authentic engineering repositories rather than repetitive filler.\n"
@@ -179,7 +186,7 @@ SYSTEM_PROMPTS: dict[str, str] = {
         "modules that would look fabricated.\n"
         "4. Avoid repeating boilerplate blocks verbatim. Every helper function must have distinct logic "
         "and meaningful identifiers aligned with the assigned subsystem.\n"
-        "5. Provide a clean relative `file_path` under `lib/` or `modules/` and list all public symbols "
+        "5. Provide a clean relative `file_path` under `modules/` and list all public symbols "
         "in `exports` so the repo assembler can avoid namespace collisions with needle files.\n"
         "6. Keep all code and comments completely free of em dashes and include the eval_only compliance "
         "fields in the JSON wrapper.\n"
@@ -214,8 +221,8 @@ SYSTEM_PROMPTS: dict[str, str] = {
         "3. Use realistic, internally consistent logic with standard library imports only.\n"
         "4. Document in `decoy_trap_note` what specific lookalike constant, threshold, or rule could "
         "mislead a degraded KV cache.\n"
-        "5. Place the file under `legacy/` or `compat/` with a clean relative `file_path` so it never "
-        "collides with active `src/` needle paths.\n"
+        "5. Place the file under `compat/` with a clean relative `file_path` so it never collides "
+        "with active `src/` needle paths.\n"
         "6. Ensure zero em dashes and strict eval_only + canary compliance.\n"
         "REQUIRED JSON OUTPUT SCHEMA:\n"
         "{\n"
@@ -252,7 +259,8 @@ SYSTEM_PROMPTS: dict[str, str] = {
         "- `when_args`: optional dict of exact argument key/value matches.\n"
         "- `when_state`: optional dict of exact `state[key] == value` preconditions.\n"
         "- `fault`: optional string (`none`, `429`, `500`, `partial_pagination`, `stale_etag`, "
-        "`quoted_function_trap`, `schema_drift`).\n"
+        "`quoted_function_trap`, `schema_drift`). At least ONE non-`none` fault rule MUST genuinely "
+        "fire during `reference_turns` replay.\n"
         "- `response`: JSON object returned to the assistant.\n"
         "- `state_updates`: optional dict applied to the mutable mock state when this rule fires.\n"
         "PROGRAMMATIC ASSERTIONS SPECIFICATION:\n"
@@ -294,19 +302,20 @@ SYSTEM_PROMPTS: dict[str, str] = {
         + "\nPILLAR 3b ROLE (tool_recovery strict JSON/XML schema and parser traps):\n"
         "You are designing a deterministic tool-calling benchmark task targeting strict JSON Schema "
         "Draft 2020-12 compliance, sibling-tool disambiguation, nested object/array typing, enum "
-        "enforcement, and quoted `<function=` XML/tag parser traps that commonly break 3-bit and "
-        "4-bit quantized models and custom tool parsers.\n"
+        "enforcement, numeric/string constraints (`minimum`, `maximum`, `minLength`, `pattern`, `const`), "
+        "and quoted `<function=` XML/tag parser traps that commonly break 3-bit and 4-bit quantized "
+        "models and custom tool parsers.\n"
         "DESIGN REQUIREMENTS:\n"
         "1. Define 4 to 10 realistic OpenAI function tool specs with strict `additionalProperties: false`, "
-        "nested required fields, integer vs string distinction, enum constraints, and at least one "
+        "nested required fields, integer vs string distinction, enum/bound constraints, and at least one "
         "sibling tool whose name or parameters differ subtly.\n"
-        "2. Include at least one deterministic fault or parser trap in `mock_tool_rules`, such as "
-        "a payload containing literal quoted `<function=fake_tool>` text inside a log/ticket field "
-        "that must be treated as plain data (never parsed as a real tool invocation), or a `schema_drift` "
-        "/ `429` / `partial_pagination` response requiring strict schema recovery.\n"
+        "2. Include at least one deterministic fault or parser trap rule in `mock_tool_rules` that "
+        "genuinely fires during `reference_turns` replay, such as a `quoted_function_trap` payload "
+        "containing literal quoted `<function=fake_tool>` text inside a log/ticket field, or a "
+        "`schema_drift` / `429` / `partial_pagination` response requiring strict schema recovery.\n"
         "3. `reference_turns` MUST invoke only valid schema-compliant tool calls, ignore any quoted "
         "`<function=` trap strings in tool output, and produce a final answer satisfying all `assertions`.\n"
-        "4. Include at least 2 `negative_trajectories`: one violating parameter schema types or "
+        "4. Include at least 2 `negative_trajectories`: one violating parameter schema types, bounds, or "
         "additionalProperties, and one falling for the quoted `<function=` trap or sibling-tool "
         "confusion. Both negative trajectories MUST fail the deterministic replay verifier.\n"
         "5. Follow the exact `mock_tool_rules`, `reference_turns`, `negative_trajectories`, and "
@@ -336,7 +345,7 @@ SYSTEM_PROMPTS: dict[str, str] = {
     "spec_decode_suite": (
         _EVAL_ONLY_POLICY_BLOCK
         + "\nPILLAR 4 ROLE (spec_decode_suite long-output executable coding):\n"
-        "You are designing a long-output (2,000 to 8,000 token target) deterministic refactoring, "
+        "You are designing a long-output (1,500 to 3,500 token target) deterministic refactoring, "
         "migration, state-machine, or protocol implementation task to benchmark speculative decoding "
         "(such as MTP vs DFlash2) on acceptance length, sustained decode tok/s, and pass@1 quality "
         "simultaneously.\n"
@@ -346,23 +355,27 @@ SYSTEM_PROMPTS: dict[str, str] = {
         "specifying the complete target architecture, public API, invariants, and edge-case semantics.\n"
         "2. The `reference_solution` MUST be a substantial, clean, idiomatic Python or Rust "
         "implementation (no third-party dependencies) whose output naturally spans the assigned "
-        "`target_output_tokens` range (between 2000 and 8000 tokens) through genuine modular structure, "
+        "`target_output_tokens` range (1,500 to 3,500 tokens) through genuine modular structure, "
         "exhaustive state transitions, explicit error types, and helper methods, never artificial "
         "comment padding or dead code.\n"
         "3. Provide a thorough, deterministic `test_suite` that validates every refactored entrypoint, "
         "protocol framing rule, migration compatibility edge case, and error condition.\n"
-        "4. Provide 2 subtle compilable buggy `mutants` representing realistic long-generation drift "
-        "(for example dropping a state transition halfway through a 3K-token file, swapping two error "
-        "codes, or breaking backward compatibility on an optional field). Both mutants MUST fail "
-        "`test_suite` while `reference_solution` passes 100%.\n"
+        "4. COMPACT MUTANT PATCHES (DO NOT DUPLICATE THE FULL FILE):\n"
+        "   Provide 2 subtle compilable buggy `mutants` using compact targeted `patches` arrays "
+        "(`{\"find\": \"<exact unique snippet from reference_solution>\", \"replace\": \"<buggy snippet>\"}`). "
+        "Each `find` string MUST appear EXACTLY ONCE in `reference_solution`, and applying the patches "
+        "MUST produce valid compilable code that fails `test_suite` at runtime (representing realistic "
+        "long-generation drift such as dropping a state transition, swapping an error code, or breaking "
+        "backward compatibility).\n"
         "5. Ensure zero em dashes, zero external dependencies, and strict eval_only + canary compliance.\n"
         "REQUIRED JSON OUTPUT SCHEMA:\n"
         "{\n"
         "  \"task_id\": \"<provided task_id>\",\n"
         "  \"pillar\": \"spec_decode_suite\",\n"
         "  \"language\": \"python | rust\",\n"
-        "  \"category\": \"<refactor | migration | protocol | state_machine | compiler_pass>\",\n"
-        "  \"target_output_tokens\": 3000,\n"
+        "  \"category\": \"<category slug>\",\n"
+        "  \"domain\": \"<engineering domain slug>\",\n"
+        "  \"target_output_tokens\": 2500,\n"
         "  \"difficulty\": \"medium | hard | extreme\",\n"
         "  \"title\": \"<short title>\",\n"
         "  \"prompt\": \"<detailed deterministic refactor or protocol specification>\",\n"
@@ -370,8 +383,8 @@ SYSTEM_PROMPTS: dict[str, str] = {
         "  \"reference_solution\": \"<complete target implementation>\",\n"
         "  \"test_suite\": \"<executable unit test suite>\",\n"
         "  \"mutants\": [\n"
-        "    {\"id\": \"m1\", \"bug_description\": \"<long-output drift bug 1>\", \"code\": \"<buggy code>\"},\n"
-        "    {\"id\": \"m2\", \"bug_description\": \"<long-output drift bug 2>\", \"code\": \"<buggy code>\"}\n"
+        "    {\"id\": \"m1\", \"bug_description\": \"<long-output drift bug 1>\", \"patches\": [{\"find\": \"<unique line(s)>\", \"replace\": \"<buggy line(s)>\"}]},\n"
+        "    {\"id\": \"m2\", \"bug_description\": \"<long-output drift bug 2>\", \"patches\": [{\"find\": \"<unique line(s)>\", \"replace\": \"<buggy line(s)>\"}]}\n"
         "  ],\n"
         "  \"eval_only\": true,\n"
         f"  \"canary\": \"{EVAL_ONLY_CANARY}\"\n"
@@ -448,9 +461,10 @@ SYSTEM_PROMPTS: dict[str, str] = {
         "1. Preserve the original `task_id` or `module_id`, `pillar`, and domain while resolving every "
         "listed schema, compilation, sandbox, mutation-kill, or QA issue.\n"
         "2. For `tool_recovery`, ensure every tool parameter adheres to JSON Schema Draft 2020-12, "
-        "`reference_turns` passes 100% of `assertions`, and every negative trajectory fails.\n"
+        "`reference_turns` passes 100% of `assertions` with at least one fault rule triggered, and "
+        "every negative trajectory fails.\n"
         "3. For `spec_decode_suite`, preserve the target long-output architectural depth while ensuring "
-        "`reference_solution` passes `test_suite` and both compilable `mutants` fail.\n"
+        "`reference_solution` passes `test_suite` and both compact-patch `mutants` compile and fail.\n"
         "4. For distractor/decoy modules, ensure clean syntax, stdlib-only imports, and valid relative "
         "`file_path`.\n"
         "5. Return ONLY the complete repaired JSON object with `eval_only: true`, the exact canary, "
@@ -459,39 +473,77 @@ SYSTEM_PROMPTS: dict[str, str] = {
 }
 
 
-# Rich deterministic seed matrices across all 4 pillars
-PRECISION_MATRIX: dict[str, Any] = {
-    "languages": ("python", "rust", "sqlite", "c"),
-    "categories": (
-        "ieee754_rounding_and_ulp",
-        "bitwise_packing_and_varint",
-        "integer_overflow_and_saturating_math",
-        "lock_free_ring_and_concurrency",
-        "interval_tree_and_calendar_boundaries",
-        "fixed_point_ledger_reconciliation",
-        "endian_framing_and_checksums",
-        "mvcc_snapshot_and_window_sql",
-        "utf8_boundary_and_lexer_state",
-        "rate_limiter_token_bucket_precision",
-        "btree_split_and_wal_recovery",
-        "merkle_prefix_and_canonical_hashing",
-    ),
-    "domains": (
-        "quant_kernel_pack",
-        "kv_page_allocator",
-        "wal_storage_engine",
-        "timeseries_rollup",
-        "clearing_settlement",
-        "packet_scheduler",
-        "telemetry_ringbuf",
-        "dns_wire_codec",
-        "distributed_lease",
-        "metrics_histogram",
-        "bytecode_verifier",
-        "columnar_rle_codec",
-    ),
-    "difficulties": ("medium", "hard", "extreme"),
-}
+def _mixed_radix_select(index: int, *axes: tuple[Any, ...]) -> tuple[Any, ...]:
+    """Deterministic bijection mapping integer index to a unique Cartesian tuple across axes.
+
+    Raises ValueError if index >= product(len(a) for a in axes), guaranteeing zero aliasing.
+    """
+    capacity = 1
+    for ax in axes:
+        capacity *= len(ax)
+    if index < 0 or index >= capacity:
+        raise ValueError(f"Seed index {index} exceeds orthogonal matrix capacity {capacity}")
+    chosen: list[Any] = []
+    rem = index
+    for ax in axes:
+        n = len(ax)
+        chosen.append(ax[rem % n])
+        rem //= n
+    return tuple(chosen)
+
+
+# Orthogonal multi-axis seed matrices (every product strictly exceeds planned Wave 1 call count)
+
+PRECISION_LANGUAGES = ("python", "rust", "sqlite", "c")
+PRECISION_CODE_CATEGORIES = (
+    "ieee754_rounding_and_ulp",
+    "bitwise_packing_and_varint",
+    "integer_overflow_and_saturating_math",
+    "lock_free_ring_and_concurrency",
+    "interval_tree_and_calendar_boundaries",
+    "fixed_point_ledger_reconciliation",
+    "endian_framing_and_checksums",
+    "utf8_boundary_and_lexer_state",
+    "rate_limiter_token_bucket_precision",
+    "btree_split_and_wal_recovery",
+    "merkle_prefix_and_canonical_hashing",
+    "bloom_and_hyperloglog_sketch_math",
+)
+PRECISION_SQLITE_CATEGORIES = (
+    "mvcc_snapshot_and_window_sql",
+    "fixed_point_ledger_reconciliation",
+    "interval_tree_and_calendar_boundaries",
+    "recursive_cte_dag_cycle_guard",
+    "three_valued_null_join_semantics",
+    "gap_and_island_sessionization",
+    "temporal_scd2_effective_range_join",
+    "median_percentile_tie_breaking",
+    "running_balance_void_and_reversal",
+    "hierarchical_rollup_dedup_sql",
+    "sliding_window_frame_exclusivity",
+    "upsert_conflict_idempotency_sql",
+)
+PRECISION_DOMAINS = (
+    "quant_kernel_pack",
+    "kv_page_allocator",
+    "wal_storage_engine",
+    "timeseries_rollup",
+    "clearing_settlement",
+    "packet_scheduler",
+    "telemetry_ringbuf",
+    "dns_wire_codec",
+    "distributed_lease",
+    "metrics_histogram",
+    "bytecode_verifier",
+    "columnar_rle_codec",
+)
+PRECISION_SUBARCHETYPES = (
+    "boundary_tie_and_signedness",
+    "streaming_incremental_state",
+    "zero_copy_packed_buffer",
+    "fault_tolerant_idempotent_replay",
+)
+# Capacity: 4 * 12 * 12 * 4 = 2,304 >= 1,100
 
 KV128K_DOMAINS = (
     "distributed_kv_cache",
@@ -507,7 +559,6 @@ KV128K_DOMAINS = (
     "dns_failover_controller",
     "stream_compaction_node",
 )
-
 KV128K_INVARIANT_PATTERNS = (
     "cross_file_quorum_and_epoch_fencing",
     "config_threshold_plus_policy_override",
@@ -518,6 +569,14 @@ KV128K_INVARIANT_PATTERNS = (
     "schema_migration_compat_and_default_coercion",
     "priority_preemption_and_starvation_guard",
 )
+KV128K_BUG_ARCHETYPES = (
+    "inverted_bitmask_guard",
+    "stale_default_override",
+    "off_by_one_epoch_boundary",
+    "missing_precedence_tiebreak",
+    "dropped_checksum_salt_propagation",
+)
+# Skeleton capacity: 2 * 12 * 8 * 5 = 960 >= 850
 
 KV128K_DISTRACTOR_SUBSYSTEMS = (
     "metrics_collector",
@@ -537,6 +596,32 @@ KV128K_DISTRACTOR_SUBSYSTEMS = (
     "event_dispatcher",
     "retry_budget",
 )
+KV128K_DISTRACTOR_STYLES = (
+    "immutable_record_pipeline",
+    "stateful_ring_accumulator",
+    "table_driven_validator",
+    "sliding_window_aggregator",
+    "deterministic_codec_helper",
+)
+# Distractor capacity: 2 * 12 * 16 * 5 = 1,920 >= 1,600
+
+KV128K_DECOY_ARCHETYPES = (
+    "legacy_v1_threshold_table",
+    "staging_shadow_policy",
+    "deprecated_wire_header_constants",
+    "dry_run_eviction_simulator",
+    "archive_migration_fallback",
+    "canary_override_config_mirror",
+    "offline_replay_quorum_defaults",
+    "compat_backoff_cap_shim",
+)
+KV128K_DECOY_ERAS = (
+    "v1_pre_2024",
+    "v2_beta_shadow",
+    "staging_eu_west",
+    "bench_sandbox_mirror",
+)
+# Decoy capacity: 2 * 12 * 8 * 4 = 768 >= 700
 
 TOOL_RECOVERY_DOMAINS = (
     "cloud_incident_ops",
@@ -550,7 +635,6 @@ TOOL_RECOVERY_DOMAINS = (
     "cdn_cache_invalidator",
     "ml_job_queue_manager",
 )
-
 TOOL_HARD_FAULTS = (
     ("429", "stale_etag"),
     ("500", "partial_pagination"),
@@ -559,6 +643,18 @@ TOOL_HARD_FAULTS = (
     ("stale_etag", "500"),
     ("partial_pagination", "429"),
 )
+TOOL_HARD_TOPOLOGIES = (
+    "read_aggregate_then_cas_write",
+    "paginate_filter_then_batch_reconcile",
+    "preflight_lock_retry_then_commit",
+    "dual_source_diff_then_idempotent_patch",
+)
+TOOL_HARD_CONSTRAINTS = (
+    "strict_idempotency_key_preservation",
+    "preserve_audit_trail_ordering",
+    "partial_failure_rollback_guard",
+)
+# Tool hard capacity: 10 * 6 * 4 * 3 = 720 >= 550
 
 TOOL_SCHEMA_TRAPS = (
     "quoted_function_trap_in_log_field",
@@ -568,6 +664,18 @@ TOOL_SCHEMA_TRAPS = (
     "quoted_function_trap_plus_429_retry",
     "xml_tag_injection_in_ticket_body",
 )
+TOOL_SCHEMA_STRUCTURES = (
+    "nested_array_of_typed_objects",
+    "discriminated_union_action_payload",
+    "bounded_numeric_and_regex_fields",
+    "strict_additional_properties_sibling_pair",
+)
+TOOL_SCHEMA_SIBLING_PATTERNS = (
+    "read_vs_dryrun_vs_apply_triad",
+    "v1_legacy_vs_v2_strict_endpoint_pair",
+    "bulk_vs_single_entity_mutation_pair",
+)
+# Tool schema capacity: 10 * 6 * 4 * 3 = 720 >= 550
 
 SPEC_DECODE_CATEGORIES = (
     "protocol_frame_codec",
@@ -579,6 +687,20 @@ SPEC_DECODE_CATEGORIES = (
     "cron_and_rrule_scheduler_refactor",
     "streaming_json_ndjson_validator",
 )
+SPEC_DECODE_DOMAINS = (
+    "kv_cache_gateway",
+    "telemetry_collector",
+    "artifact_packager",
+    "settlement_bus",
+    "edge_dns_proxy",
+    "queue_broker",
+    "policy_engine",
+    "metrics_exporter",
+    "build_scheduler",
+    "replication_router",
+)
+SPEC_DECODE_TARGETS = (1500, 2000, 2800, 3500)
+# Spec decode capacity: 2 * 8 * 10 * 4 = 640 >= 600
 
 
 def _seed_hash(label: str) -> str:
@@ -586,8 +708,18 @@ def _seed_hash(label: str) -> str:
 
 
 def _make_custom_id(workload_id: str, wave: str, index: int) -> str:
-    """Create a deterministic Anthropic Batch custom_id (<= 64 chars, [a-zA-Z0-9_-])."""
-    short_wave = wave.replace("wave", "w").replace("-", "_")
+    """Create a deterministic Anthropic Batch custom_id (<= 64 chars, [a-zA-Z0-9_-]).
+
+    All wave1-* aliases (wave1-all, wave1-p1, wave1-p2-*, wave1-p3, wave1-p4, full-plan)
+    map to canonical prefix 'w1' for Wave 1 workloads so custom_id idempotency works
+    across wave aliases and chunk sizes.
+    """
+    if wave.startswith("wave1-") or (wave == "full-plan" and workload_id not in ("qa_critic", "repair_opus", "repair_sonnet")):
+        short_wave = "w1"
+    elif wave == "wave2-qa-repair" or (wave == "full-plan" and workload_id in ("qa_critic", "repair_opus", "repair_sonnet")):
+        short_wave = "w2"
+    else:
+        short_wave = wave.replace("wave", "w").replace("-", "_")
     short_wl = {
         "precision_code": "p1_prec",
         "kv128k_skeleton": "p2_skel",
@@ -632,6 +764,19 @@ def _build_smoke_qa_draft(index: int) -> dict[str, Any]:
     }
 
 
+def _strip_assembled_distractors_for_qa(task_obj: dict[str, Any]) -> dict[str, Any]:
+    """Ensure Haiku QA critic never receives a >100K assembled repo prompt (avoids 5x >100K tier)."""
+    serialized = json.dumps(task_obj, sort_keys=True)
+    est_tokens = estimate_text_tokens(serialized, apply_inflation=True)
+    if est_tokens > HAIKU_MAX_QA_PROMPT_TOKENS:
+        raise ValueError(
+            f"Candidate task {task_obj.get('task_id')!r} estimates {est_tokens} tokens, exceeding "
+            f"Haiku <=100K QA guard ({HAIKU_MAX_QA_PROMPT_TOKENS}). Audit pre-assembly kv128k skeletons "
+            "before Gate 3 distractor expansion."
+        )
+    return task_obj
+
+
 def build_user_prompt(
     workload_id: str,
     index: int,
@@ -640,117 +785,178 @@ def build_user_prompt(
     candidate_task: dict[str, Any] | None = None,
     failure_diagnostics: list[str] | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    """Build a deterministic parameterized user prompt and seed metadata for a single call."""
+    """Build a deterministic parameterized user prompt and unique seed metadata for a single call."""
     seed = _seed_hash(f"{wave}:{workload_id}:{index}")
     task_id = _make_custom_id(workload_id, wave, index)
 
     if workload_id == "precision_code":
-        langs = PRECISION_MATRIX["languages"]
-        cats = PRECISION_MATRIX["categories"]
-        doms = PRECISION_MATRIX["domains"]
-        diffs = PRECISION_MATRIX["difficulties"]
-        lang = langs[index % len(langs)]
-        cat = cats[(index // len(langs)) % len(cats)]
-        dom = doms[(index // (len(langs) * 3)) % len(doms)]
-        diff = diffs[(index + 1) % len(diffs)]
-        # SQLite focuses cleanly on SQL window/MVCC/precision/interval categories
-        if lang == "sqlite":
-            cat = ("mvcc_snapshot_and_window_sql", "fixed_point_ledger_reconciliation", "interval_tree_and_calendar_boundaries")[
-                (index // len(langs)) % 3
-            ]
+        lang, cat_idx, dom, archetype = _mixed_radix_select(
+            index,
+            PRECISION_LANGUAGES,
+            tuple(range(12)),
+            PRECISION_DOMAINS,
+            PRECISION_SUBARCHETYPES,
+        )
+        cat = PRECISION_SQLITE_CATEGORIES[cat_idx] if lang == "sqlite" else PRECISION_CODE_CATEGORIES[cat_idx]
+        diff = ("medium", "hard", "extreme")[(index + cat_idx) % 3]
+        seed_tuple = (workload_id, lang, cat, dom, archetype)
         meta = {
             "task_id": task_id,
             "workload_id": workload_id,
             "seed": seed,
+            "seed_tuple": list(seed_tuple),
             "language": lang,
             "category": cat,
             "domain": dom,
+            "sub_archetype": archetype,
             "difficulty": diff,
         }
+        c_note = (
+            " For C concurrency/atomics, use <stdatomic.h> and <pthread.h> only (never <threads.h>)."
+            if lang == "c"
+            else ""
+        )
         prompt = (
             f"Generate QuantCliff-128K Pillar 1 (`precision_code`) task `{task_id}`.\n"
             f"Seed: {seed} | Variant index: {index}\n"
             f"Language: {lang}\n"
             f"Trap category: {cat}\n"
             f"Engineering domain: {dom}\n"
+            f"Scenario sub-archetype: {archetype}\n"
             f"Difficulty: {diff}\n"
             f"Compliance: set eval_only=true and canary=\"{EVAL_ONLY_CANARY}\".\n"
             "Requirements: include a complete `reference_solution`, an executable `test_suite`, "
-            "and 2 subtle compilable buggy `mutants` that both fail `test_suite`. "
+            f"and 2 subtle compilable buggy `mutants` that both fail `test_suite` at runtime.{c_note} "
             "Ensure zero em dashes anywhere in the JSON output."
         )
         return prompt, meta
 
     if workload_id == "kv128k_skeleton":
-        lang = ("python", "rust")[index % 2]
-        dom = KV128K_DOMAINS[(index // 2) % len(KV128K_DOMAINS)]
-        pattern = KV128K_INVARIANT_PATTERNS[(index // 5) % len(KV128K_INVARIANT_PATTERNS)]
+        lang, dom, pattern, bug_arch = _mixed_radix_select(
+            index,
+            ("python", "rust"),
+            KV128K_DOMAINS,
+            KV128K_INVARIANT_PATTERNS,
+            KV128K_BUG_ARCHETYPES,
+        )
         diff = ("hard", "extreme", "medium")[index % 3]
+        seed_tuple = (workload_id, lang, dom, pattern, bug_arch)
         meta = {
             "task_id": task_id,
             "workload_id": workload_id,
             "seed": seed,
+            "seed_tuple": list(seed_tuple),
             "language": lang,
             "domain": dom,
             "invariant_pattern": pattern,
+            "bug_archetype": bug_arch,
             "difficulty": diff,
         }
+        rust_note = (
+            " Include `src/lib.rs` declaring `pub mod ...;` for sibling files and append `#[cfg(test)] mod tests` as `test_suite`."
+            if lang == "rust"
+            else ""
+        )
         prompt = (
             f"Generate QuantCliff-128K Pillar 2 (`kv128k_repo`) cross-file bug skeleton `{task_id}`.\n"
             f"Seed: {seed} | Variant index: {index}\n"
             f"Language: {lang}\n"
             f"Repository domain: {dom}\n"
             f"Cross-file needle invariant pattern: {pattern}\n"
+            f"Bug archetype: {bug_arch}\n"
             f"Difficulty: {diff}\n"
             f"Compliance: set eval_only=true and canary=\"{EVAL_ONLY_CANARY}\".\n"
             "Requirements: author at least 3 `needle_files` where solving `target_file` requires "
-            "reading exact constants and rules from the other needle files, plus `reference_solution`, "
-            "executable `test_suite`, and 2 subtle failing `mutants`. Zero em dashes."
+            "reading exact constants and rules from the other needle files, patch ONLY `target_file` "
+            f"in `reference_solution` and `mutants`, include executable `test_suite`, and 2 compilable failing `mutants`.{rust_note} Zero em dashes."
         )
         return prompt, meta
 
-    if workload_id in ("kv128k_distractor", "kv128k_decoy"):
-        kind = "distractor" if workload_id == "kv128k_distractor" else "decoy"
-        lang = ("python", "rust")[index % 2]
-        dom = KV128K_DOMAINS[(index // 2) % len(KV128K_DOMAINS)]
-        subsys = KV128K_DISTRACTOR_SUBSYSTEMS[(index // 3) % len(KV128K_DISTRACTOR_SUBSYSTEMS)]
+    if workload_id == "kv128k_distractor":
+        lang, dom, subsys, style = _mixed_radix_select(
+            index,
+            ("python", "rust"),
+            KV128K_DOMAINS,
+            KV128K_DISTRACTOR_SUBSYSTEMS,
+            KV128K_DISTRACTOR_STYLES,
+        )
+        seed_tuple = (workload_id, lang, dom, subsys, style)
         meta = {
             "module_id": task_id,
             "workload_id": workload_id,
-            "kind": kind,
+            "kind": "distractor",
             "seed": seed,
+            "seed_tuple": list(seed_tuple),
             "language": lang,
             "domain": dom,
             "subsystem": subsys,
+            "style": style,
         }
-        extra = (
-            "Make this an adversarial near-miss decoy under compat/ with realistic legacy or staging "
-            "constants that could mislead a degraded KV cache, and explain the trap in `decoy_trap_note`."
-            if kind == "decoy"
-            else "Make this a clean realistic production distractor module under modules/ with 180 to 320 lines."
-        )
         prompt = (
-            f"Generate QuantCliff-128K Pillar 2 (`{kind}`) module `{task_id}`.\n"
+            f"Generate QuantCliff-128K Pillar 2 (`distractor`) module `{task_id}`.\n"
             f"Seed: {seed} | Variant index: {index}\n"
             f"Language: {lang}\n"
             f"Domain: {dom}\n"
             f"Subsystem: {subsys}\n"
+            f"Architectural style: {style}\n"
             f"Compliance: set eval_only=true and canary=\"{EVAL_ONLY_CANARY}\".\n"
-            f"{extra} Zero em dashes."
+            "Make this a clean realistic production distractor module under modules/ with 180 to 320 lines. Zero em dashes."
+        )
+        return prompt, meta
+
+    if workload_id == "kv128k_decoy":
+        lang, dom, decoy_arch, era = _mixed_radix_select(
+            index,
+            ("python", "rust"),
+            KV128K_DOMAINS,
+            KV128K_DECOY_ARCHETYPES,
+            KV128K_DECOY_ERAS,
+        )
+        seed_tuple = (workload_id, lang, dom, decoy_arch, era)
+        meta = {
+            "module_id": task_id,
+            "workload_id": workload_id,
+            "kind": "decoy",
+            "seed": seed,
+            "seed_tuple": list(seed_tuple),
+            "language": lang,
+            "domain": dom,
+            "decoy_archetype": decoy_arch,
+            "legacy_era": era,
+        }
+        prompt = (
+            f"Generate QuantCliff-128K Pillar 2 (`decoy`) module `{task_id}`.\n"
+            f"Seed: {seed} | Variant index: {index}\n"
+            f"Language: {lang}\n"
+            f"Domain: {dom}\n"
+            f"Adversarial decoy archetype: {decoy_arch}\n"
+            f"Legacy/staging context: {era}\n"
+            f"Compliance: set eval_only=true and canary=\"{EVAL_ONLY_CANARY}\".\n"
+            "Make this an adversarial near-miss decoy under compat/ with realistic legacy or staging "
+            "constants that could mislead a degraded KV cache, and explain the trap in `decoy_trap_note`. Zero em dashes."
         )
         return prompt, meta
 
     if workload_id == "tool_recovery_hard":
-        dom = TOOL_RECOVERY_DOMAINS[index % len(TOOL_RECOVERY_DOMAINS)]
-        faults = TOOL_HARD_FAULTS[(index // len(TOOL_RECOVERY_DOMAINS)) % len(TOOL_HARD_FAULTS)]
+        dom, faults, topo, constraint = _mixed_radix_select(
+            index,
+            TOOL_RECOVERY_DOMAINS,
+            TOOL_HARD_FAULTS,
+            TOOL_HARD_TOPOLOGIES,
+            TOOL_HARD_CONSTRAINTS,
+        )
         diff = ("hard", "extreme")[index % 2]
+        seed_tuple = (workload_id, dom, faults, topo, constraint)
         meta = {
             "task_id": task_id,
             "workload_id": workload_id,
             "subtier": "stateful_trap",
             "seed": seed,
+            "seed_tuple": [workload_id, dom, list(faults), topo, constraint],
             "domain": dom,
             "faults": list(faults),
+            "topology": topo,
+            "constraint": constraint,
             "difficulty": diff,
         }
         prompt = (
@@ -758,25 +964,36 @@ def build_user_prompt(
             f"Seed: {seed} | Variant index: {index}\n"
             f"Domain: {dom}\n"
             f"Required injected failures: {', '.join(faults)}\n"
+            f"Execution topology: {topo}\n"
+            f"Recovery constraint: {constraint}\n"
             f"Difficulty: {diff}\n"
             f"Compliance: set eval_only=true and canary=\"{EVAL_ONLY_CANARY}\".\n"
             "Requirements: define 4 to 8 strict OpenAI function tools, deterministic `initial_state`, "
-            "`mock_tool_rules` injecting the listed faults, a valid multi-turn `reference_turns`, "
-            "at least 2 failing `negative_trajectories`, and programmatic `assertions`. Zero em dashes."
+            "`mock_tool_rules` injecting the listed faults (at least one fault rule MUST fire during `reference_turns`), "
+            "a valid multi-turn `reference_turns`, at least 2 failing `negative_trajectories`, and programmatic `assertions`. Zero em dashes."
         )
         return prompt, meta
 
     if workload_id == "tool_recovery_schema":
-        dom = TOOL_RECOVERY_DOMAINS[index % len(TOOL_RECOVERY_DOMAINS)]
-        trap = TOOL_SCHEMA_TRAPS[(index // len(TOOL_RECOVERY_DOMAINS)) % len(TOOL_SCHEMA_TRAPS)]
+        dom, trap, struct_pat, sib_pat = _mixed_radix_select(
+            index,
+            TOOL_RECOVERY_DOMAINS,
+            TOOL_SCHEMA_TRAPS,
+            TOOL_SCHEMA_STRUCTURES,
+            TOOL_SCHEMA_SIBLING_PATTERNS,
+        )
         diff = ("medium", "hard")[index % 2]
+        seed_tuple = (workload_id, dom, trap, struct_pat, sib_pat)
         meta = {
             "task_id": task_id,
             "workload_id": workload_id,
             "subtier": "strict_schema",
             "seed": seed,
+            "seed_tuple": list(seed_tuple),
             "domain": dom,
             "schema_trap": trap,
+            "payload_structure": struct_pat,
+            "sibling_pattern": sib_pat,
             "difficulty": diff,
         }
         prompt = (
@@ -784,25 +1001,34 @@ def build_user_prompt(
             f"Seed: {seed} | Variant index: {index}\n"
             f"Domain: {dom}\n"
             f"Primary schema/parser trap: {trap}\n"
+            f"Schema payload structure: {struct_pat}\n"
+            f"Sibling tool disambiguation pattern: {sib_pat}\n"
             f"Difficulty: {diff}\n"
             f"Compliance: set eval_only=true and canary=\"{EVAL_ONLY_CANARY}\".\n"
             "Requirements: strict Draft 2020-12 OpenAI tool schemas with additionalProperties=false, "
-            "deterministic `mock_tool_rules`, passing `reference_turns`, at least 2 failing "
-            "`negative_trajectories`, and programmatic `assertions`. Zero em dashes."
+            "deterministic `mock_tool_rules` with at least one triggered fault/trap rule, passing `reference_turns`, "
+            "at least 2 failing `negative_trajectories`, and programmatic `assertions`. Zero em dashes."
         )
         return prompt, meta
 
     if workload_id == "spec_decode_suite":
-        lang = ("python", "rust")[index % 2]
-        cat = SPEC_DECODE_CATEGORIES[(index // 2) % len(SPEC_DECODE_CATEGORIES)]
-        target_tokens = (2048, 3072, 4096, 6144)[(index // 4) % 4]
+        lang, cat, dom, target_tokens = _mixed_radix_select(
+            index,
+            ("python", "rust"),
+            SPEC_DECODE_CATEGORIES,
+            SPEC_DECODE_DOMAINS,
+            SPEC_DECODE_TARGETS,
+        )
         diff = ("medium", "hard", "extreme")[index % 3]
+        seed_tuple = (workload_id, lang, cat, dom, target_tokens)
         meta = {
             "task_id": task_id,
             "workload_id": workload_id,
             "seed": seed,
+            "seed_tuple": list(seed_tuple),
             "language": lang,
             "category": cat,
+            "domain": dom,
             "target_output_tokens": target_tokens,
             "difficulty": diff,
         }
@@ -811,16 +1037,19 @@ def build_user_prompt(
             f"Seed: {seed} | Variant index: {index}\n"
             f"Language: {lang}\n"
             f"Category: {cat}\n"
-            f"Target output length: {target_tokens} tokens (range 2000 to 8000)\n"
+            f"Engineering domain: {dom}\n"
+            f"Target output length: {target_tokens} tokens (range 1500 to 3500)\n"
             f"Difficulty: {diff}\n"
             f"Compliance: set eval_only=true and canary=\"{EVAL_ONLY_CANARY}\".\n"
             "Requirements: include `starter_code`, complete modular `reference_solution`, deterministic "
-            "`test_suite`, and 2 subtle compilable buggy `mutants` that fail `test_suite`. Zero em dashes."
+            "`test_suite`, and 2 subtle compilable buggy `mutants` expressed as compact `patches` "
+            "(unique find/replace edits against `reference_solution`) that fail `test_suite`. Zero em dashes."
         )
         return prompt, meta
 
     if workload_id == "qa_critic":
         task_obj = candidate_task if candidate_task is not None else _build_smoke_qa_draft(index)
+        task_obj = _strip_assembled_distractors_for_qa(task_obj)
         audited_id = str(task_obj.get("task_id") or task_id)
         meta = {
             "task_id": audited_id,
@@ -924,6 +1153,7 @@ def build_wave_requests(
     limit_per_workload: int | None = None,
     qa_candidates: list[dict[str, Any]] | None = None,
     repair_items: list[tuple[dict[str, Any], list[str], str]] | None = None,
+    allow_synthetic_for_estimate: bool = False,
 ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
     """Generate the deterministic ordered list of (batch_request, meta) pairs for a wave."""
     if wave not in WAVE_PROFILES:
@@ -932,35 +1162,42 @@ def build_wave_requests(
     profile = WAVE_PROFILES[wave]
     items: list[tuple[dict[str, Any], dict[str, Any]]] = []
 
-    if wave == "wave2-qa-repair" and (qa_candidates is not None or repair_items is not None):
-        if qa_candidates:
-            count = len(qa_candidates) if limit_per_workload is None else min(len(qa_candidates), limit_per_workload)
-            for idx in range(count):
-                items.append(
-                    build_batch_request("qa_critic", idx, wave=wave, candidate_task=qa_candidates[idx])
-                )
-        if repair_items:
-            opus_idx = 0
-            sonnet_idx = 0
-            for task_obj, diags, tier_kind in repair_items:
-                wl = "repair_opus" if tier_kind == "opus" else "repair_sonnet"
-                cur = opus_idx if wl == "repair_opus" else sonnet_idx
-                if limit_per_workload is not None and cur >= limit_per_workload:
-                    continue
-                items.append(
-                    build_batch_request(
-                        wl,
-                        cur,
-                        wave=wave,
-                        candidate_task=task_obj,
-                        failure_diagnostics=diags,
+    if wave == "wave2-qa-repair":
+        has_real = bool(qa_candidates) or bool(repair_items)
+        if not has_real and not allow_synthetic_for_estimate:
+            raise ValueError(
+                "wave2-qa-repair requires --qa-input and/or --repair-input for live submission "
+                "(refusing to submit synthetic placeholder drafts)."
+            )
+        if has_real:
+            if qa_candidates:
+                count = len(qa_candidates) if limit_per_workload is None else min(len(qa_candidates), limit_per_workload)
+                for idx in range(count):
+                    items.append(
+                        build_batch_request("qa_critic", idx, wave=wave, candidate_task=qa_candidates[idx])
                     )
-                )
-                if wl == "repair_opus":
-                    opus_idx += 1
-                else:
-                    sonnet_idx += 1
-        return items
+            if repair_items:
+                opus_idx = 0
+                sonnet_idx = 0
+                for task_obj, diags, tier_kind in repair_items:
+                    wl = "repair_opus" if tier_kind == "opus" else "repair_sonnet"
+                    cur = opus_idx if wl == "repair_opus" else sonnet_idx
+                    if limit_per_workload is not None and cur >= limit_per_workload:
+                        continue
+                    items.append(
+                        build_batch_request(
+                            wl,
+                            cur,
+                            wave=wave,
+                            candidate_task=task_obj,
+                            failure_diagnostics=diags,
+                        )
+                    )
+                    if wl == "repair_opus":
+                        opus_idx += 1
+                    else:
+                        sonnet_idx += 1
+            return items
 
     for workload_id, planned_count in profile.items():
         count = planned_count if limit_per_workload is None else min(planned_count, limit_per_workload)

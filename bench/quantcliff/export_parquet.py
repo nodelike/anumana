@@ -120,29 +120,27 @@ def build_stratified_lite_split(
     target_size: int = 300,
     seed: str = "202612",
 ) -> list[dict[str, Any]]:
-    """Deterministically stratify QuantCliff-Lite-300 across pillars, languages, and 128K buckets."""
+    """Deterministically stratify QuantCliff-Lite-300 across pillar, subtier, language, bucket, and depth."""
     if not rows or target_size <= 0:
         return []
     if len(rows) <= target_size:
         out = [dict(r, split="lite_300") for r in rows]
-        return sorted(out, key=lambda r: r["task_id"])
+        return sorted(out, key=lambda r: (r["pillar"], r["task_id"]))
 
-    # Group by fine-grained stratum
     strata: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
     for row in rows:
         key = (
             row["pillar"],
+            row.get("subtier", ""),
             row["language"],
             row["context_bucket_tokens"],
             round(float(row["needle_depth"]), 2),
         )
         strata.setdefault(key, []).append(row)
 
-    # Sort each stratum deterministically by seeded hash
     for key, items in strata.items():
         items.sort(key=lambda r: hashlib.sha256(f"{seed}:{r['task_id']}".encode("utf-8")).hexdigest())
 
-    # Round-robin proportional allocation guaranteeing coverage of every stratum
     total = len(rows)
     allocations: dict[tuple[Any, ...], int] = {}
     remainders: list[tuple[float, tuple[Any, ...]]] = []
@@ -154,25 +152,41 @@ def build_stratified_lite_split(
         allocated += base
         remainders.append((exact - base, key))
 
-    # Adjust up or down to hit target_size exactly
     if allocated < target_size:
         remainders.sort(reverse=True)
-        for _, key in remainders:
-            if allocated >= target_size:
+        while allocated < target_size:
+            progressed = False
+            for _, key in remainders:
+                if allocated >= target_size:
+                    break
+                if allocations[key] < len(strata[key]):
+                    allocations[key] += 1
+                    allocated += 1
+                    progressed = True
+            if not progressed:
                 break
-            if allocations[key] < len(strata[key]):
-                allocations[key] += 1
-                allocated += 1
     elif allocated > target_size:
-        # Trim largest strata first while keeping >= 1 per stratum when possible
-        by_size = sorted(strata.keys(), key=lambda k: allocations[k], reverse=True)
-        idx = 0
-        while allocated > target_size and idx < len(by_size) * 4:
-            key = by_size[idx % len(by_size)]
-            if allocations[key] > 1:
-                allocations[key] -= 1
-                allocated -= 1
-            idx += 1
+        # Unbounded deterministic trim: first reduce strata with >1 item, then >=1 if needed
+        while allocated > target_size:
+            by_alloc = sorted(strata.keys(), key=lambda k: (allocations[k], len(strata[k]), k), reverse=True)
+            trimmed = False
+            for key in by_alloc:
+                if allocated <= target_size:
+                    break
+                if allocations[key] > 1:
+                    allocations[key] -= 1
+                    allocated -= 1
+                    trimmed = True
+            if not trimmed:
+                for key in by_alloc:
+                    if allocated <= target_size:
+                        break
+                    if allocations[key] > 0:
+                        allocations[key] -= 1
+                        allocated -= 1
+                        trimmed = True
+            if not trimmed:
+                break
 
     selected: list[dict[str, Any]] = []
     for key in sorted(strata.keys()):
@@ -188,11 +202,14 @@ def build_stratified_lite_split(
 
 def _summarize_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
     by_pillar: dict[str, int] = {}
+    by_subtier: dict[str, int] = {}
     by_language: dict[str, int] = {}
     by_bucket: dict[str, int] = {}
     for r in rows:
         p = str(r["pillar"])
         by_pillar[p] = by_pillar.get(p, 0) + 1
+        st = str(r.get("subtier") or "")
+        by_subtier[st] = by_subtier.get(st, 0) + 1
         lang = str(r["language"])
         by_language[lang] = by_language.get(lang, 0) + 1
         b = int(r["context_bucket_tokens"])
@@ -201,6 +218,7 @@ def _summarize_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "row_count": len(rows),
         "by_pillar": by_pillar,
+        "by_subtier": by_subtier,
         "by_language": by_language,
         "kv128k_buckets": by_bucket,
     }
@@ -216,6 +234,7 @@ def _build_verifiers_metadata(full_rel: str, lite_rel: str) -> dict[str, Any]:
         "hf_dataset_viewer_configs": [
             {
                 "config_name": "QuantCliff-128K",
+                "default": True,
                 "data_files": [{"split": "test", "path": full_rel}],
             },
             {
@@ -228,19 +247,60 @@ def _build_verifiers_metadata(full_rel: str, lite_rel: str) -> dict[str, Any]:
             "info_columns": [
                 "task_id",
                 "pillar",
+                "subtier",
                 "language",
                 "starter_code",
+                "reference_solution",
                 "test_suite",
                 "tools_json",
                 "env_spec_json",
                 "context_bucket_tokens",
                 "needle_depth",
+                "metadata_json",
             ],
             "eval_only_column": "eval_only",
             "canary_column": "canary",
-            "rubric": "benchnode.bench.quantcliff.verifier:verify_gate2",
+            "rubric": "bench.quantcliff.verifiers_adapter:grade_completion",
+            "tool_rubric": "bench.quantcliff.verifiers_adapter:grade_tool_trajectory",
         },
     }
+
+
+def _build_hf_dataset_card(full_rel: str, lite_rel: str, full_summary: dict[str, Any], lite_summary: dict[str, Any]) -> str:
+    """Build HF Dataset Card README.md with YAML configs so HF Viewer separates full and lite splits."""
+    return (
+        "---\n"
+        "pretty_name: QuantCliff-128K\n"
+        "license: other\n"
+        "task_categories:\n"
+        "  - text-generation\n"
+        "tags:\n"
+        "  - evaluation\n"
+        "  - benchmark\n"
+        "  - quantization\n"
+        "  - long-context\n"
+        "  - eval-only\n"
+        "configs:\n"
+        "  - config_name: QuantCliff-128K\n"
+        "    default: true\n"
+        "    data_files:\n"
+        "      - split: test\n"
+        f"        path: {full_rel}\n"
+        "  - config_name: QuantCliff-Lite-300\n"
+        "    data_files:\n"
+        "      - split: test\n"
+        f"        path: {lite_rel}\n"
+        "---\n\n"
+        "# QuantCliff-128K\n\n"
+        f"**Evaluation and Diagnostic Benchmark Only** (`eval_only: true`, canary: `{EVAL_ONLY_CANARY}`).\n\n"
+        f"{EVAL_ONLY_LICENSE_NOTICE}\n\n"
+        "## Dataset Configurations\n\n"
+        f"- `QuantCliff-128K` (`{full_rel}`): {full_summary['row_count']} verified rows.\n"
+        f"- `QuantCliff-Lite-300` (`{lite_rel}`): {lite_summary['row_count']} stratified rows.\n\n"
+        "## Verifiers Integration\n\n"
+        "Programmatic grading is exposed via `bench.quantcliff.verifiers_adapter:grade_completion` "
+        "and `bench.quantcliff.verifiers_adapter:grade_tool_trajectory`.\n"
+    )
 
 
 def export_dataset(
@@ -321,8 +381,14 @@ def export_dataset(
     full_rel = "data/quantcliff_128k-test.parquet" if parquet_written else "data/quantcliff_128k-test.jsonl"
     lite_rel = "data/quantcliff_lite_300-test.parquet" if parquet_written else "data/quantcliff_lite_300-test.jsonl"
 
+    full_summary = _summarize_rows(full_rows)
+    lite_summary = _summarize_rows(lite_rows)
+
     verifiers_cfg = _build_verifiers_metadata(full_rel, lite_rel)
     (root / "verifiers_config.json").write_text(json.dumps(verifiers_cfg, indent=2) + "\n", encoding="utf-8")
+
+    readme_text = _build_hf_dataset_card(full_rel, lite_rel, full_summary, lite_summary)
+    (root / "README.md").write_text(readme_text, encoding="utf-8")
 
     manifest = {
         "dataset": "QuantCliff-128K",
@@ -331,8 +397,8 @@ def export_dataset(
         "canary": EVAL_ONLY_CANARY,
         "license_notice": EVAL_ONLY_LICENSE_NOTICE,
         "parquet_written": parquet_written,
-        "full": _summarize_rows(full_rows),
-        "lite_300": _summarize_rows(lite_rows),
+        "full": full_summary,
+        "lite_300": lite_summary,
         "files": files_meta,
     }
     (root / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

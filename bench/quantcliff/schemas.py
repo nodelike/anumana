@@ -164,6 +164,15 @@ def validate_json_schema_node(schema: Any, path: str = "parameters") -> list[str
         elif isinstance(ap, dict):
             errors.extend(validate_json_schema_node(ap, f"{path}.additionalProperties"))
 
+    for comb in ("oneOf", "anyOf"):
+        if comb in schema:
+            subschemas = schema[comb]
+            if not isinstance(subschemas, list) or not subschemas:
+                errors.append(f"{path}.{comb}: must be a non-empty list of schemas")
+            else:
+                for i, sub in enumerate(subschemas):
+                    errors.extend(validate_json_schema_node(sub, f"{path}.{comb}[{i}]"))
+
     return errors
 
 
@@ -192,7 +201,58 @@ def validate_openai_tool_spec(tool: Any, idx: int) -> list[str]:
     return errors
 
 
-def _validate_mutants(mutants: Any, min_count: int = 2, allow_files_dict: bool = False) -> list[str]:
+def _validate_safe_rel_path(path: Any, label: str) -> list[str]:
+    if not isinstance(path, str) or not path.strip():
+        return [f"{label}: path must be a non-empty string"]
+    parts = path.split("/")
+    if path.startswith("/") or ".." in parts or "." in parts or "" in parts or not SAFE_REL_PATH_RE.fullmatch(path):
+        return [f"{label}: unsafe relative path {path!r}"]
+    return []
+
+
+def apply_mutant_patches(base_code: str, patches: list[dict[str, Any]]) -> tuple[str | None, list[str]]:
+    """Apply compact find/replace patches to base_code, requiring each `find` to match uniquely."""
+    if not isinstance(patches, list) or not patches:
+        return None, ["patches must be a non-empty list"]
+    out = base_code
+    errors: list[str] = []
+    for idx, p in enumerate(patches):
+        if not isinstance(p, dict):
+            errors.append(f"patches[{idx}] must be an object")
+            continue
+        find_s = p.get("find")
+        repl_s = p.get("replace")
+        if not isinstance(find_s, str) or not find_s:
+            errors.append(f"patches[{idx}].find must be a non-empty string")
+            continue
+        if not isinstance(repl_s, str):
+            errors.append(f"patches[{idx}].replace must be a string")
+            continue
+        if find_s == repl_s:
+            errors.append(f"patches[{idx}] is a no-op (find == replace)")
+            continue
+        occurrences = out.count(find_s)
+        if occurrences == 0:
+            errors.append(f"patches[{idx}].find not found in reference_solution")
+            continue
+        if occurrences > 1:
+            errors.append(f"patches[{idx}].find matched {occurrences} times (must be unique)")
+            continue
+        out = out.replace(find_s, repl_s, 1)
+    if errors:
+        return None, errors
+    return out, []
+
+
+def _validate_mutants(
+    mutants: Any,
+    *,
+    min_count: int = 2,
+    allow_files_dict: bool = False,
+    allow_patches: bool = False,
+    required_target_file: str | None = None,
+    reference_for_patches: str | None = None,
+) -> list[str]:
     errors: list[str] = []
     if not isinstance(mutants, list) or len(mutants) < min_count:
         return [f"mutants must be a list with at least {min_count} entries"]
@@ -210,6 +270,7 @@ def _validate_mutants(mutants: Any, min_count: int = 2, allow_files_dict: bool =
             seen_ids.add(mid)
         if not isinstance(m.get("bug_description"), str) or not m["bug_description"].strip():
             errors.append(f"mutants[{idx}].bug_description must be a non-empty string")
+
         has_code = isinstance(m.get("code"), str) and bool(m["code"].strip())
         has_files = (
             allow_files_dict
@@ -217,17 +278,29 @@ def _validate_mutants(mutants: Any, min_count: int = 2, allow_files_dict: bool =
             and bool(m["files"])
             and all(isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in m["files"].items())
         )
-        if not (has_code or has_files):
-            errors.append(f"mutants[{idx}] must include non-empty 'code'" + (" or 'files'" if allow_files_dict else ""))
+        has_patches = allow_patches and isinstance(m.get("patches"), list) and bool(m["patches"])
+
+        if has_files:
+            for fpath in m["files"]:
+                errors.extend(_validate_safe_rel_path(fpath, f"mutants[{idx}].files[{fpath!r}]"))
+            if required_target_file and set(m["files"].keys()) != {required_target_file}:
+                errors.append(
+                    f"mutants[{idx}].files must strictly patch only target_file {required_target_file!r}, "
+                    f"got {sorted(m['files'].keys())}"
+                )
+
+        if has_patches and reference_for_patches is not None:
+            _, p_errs = apply_mutant_patches(reference_for_patches, m["patches"])
+            errors.extend(f"mutants[{idx}]: {e}" for e in p_errs)
+
+        if not (has_code or has_files or has_patches):
+            allowed = ["'code'"]
+            if allow_files_dict:
+                allowed.append("'files'")
+            if allow_patches:
+                allowed.append("'patches'")
+            errors.append(f"mutants[{idx}] must include non-empty " + " or ".join(allowed))
     return errors
-
-
-def _validate_safe_rel_path(path: Any, label: str) -> list[str]:
-    if not isinstance(path, str) or not path.strip():
-        return [f"{label}: path must be a non-empty string"]
-    if path.startswith("/") or ".." in path.split("/") or not SAFE_REL_PATH_RE.fullmatch(path):
-        return [f"{label}: unsafe relative path {path!r}"]
-    return []
 
 
 def validate_precision_code(record: dict[str, Any]) -> list[str]:
@@ -265,6 +338,7 @@ def validate_kv128k_skeleton(record: dict[str, Any]) -> list[str]:
     _require_nonempty_str(record, "prompt", errors)
     _require_nonempty_str(record, "test_suite", errors)
 
+    needle_paths: set[str] = set()
     needle_files = record.get("needle_files")
     if not isinstance(needle_files, list) or len(needle_files) < 2:
         errors.append("needle_files must be a list of at least 2 cross-file modules")
@@ -273,12 +347,24 @@ def validate_kv128k_skeleton(record: dict[str, Any]) -> list[str]:
             if not isinstance(nf, dict):
                 errors.append(f"needle_files[{idx}] must be an object")
                 continue
-            errors.extend(_validate_safe_rel_path(nf.get("path"), f"needle_files[{idx}].path"))
+            p_errs = _validate_safe_rel_path(nf.get("path"), f"needle_files[{idx}].path")
+            errors.extend(p_errs)
+            if not p_errs:
+                p_str = str(nf["path"])
+                if p_str in needle_paths:
+                    errors.append(f"needle_files[{idx}].path duplicate {p_str!r}")
+                needle_paths.add(p_str)
             if not isinstance(nf.get("content"), str) or not nf["content"].strip():
                 errors.append(f"needle_files[{idx}].content must be a non-empty string")
 
+    if lang == "rust" and "src/lib.rs" not in needle_paths:
+        errors.append("Rust kv128k_repo skeleton must include 'src/lib.rs' in needle_files")
+
     target_path = record.get("target_file")
-    errors.extend(_validate_safe_rel_path(target_path, "target_file"))
+    t_errs = _validate_safe_rel_path(target_path, "target_file")
+    errors.extend(t_errs)
+    if not t_errs and needle_paths and target_path not in needle_paths:
+        errors.append(f"target_file {target_path!r} must be present in needle_files")
 
     ref = record.get("reference_solution")
     if isinstance(ref, str):
@@ -287,10 +373,25 @@ def validate_kv128k_skeleton(record: dict[str, Any]) -> list[str]:
     elif isinstance(ref, dict):
         if not ref or not all(isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in ref.items()):
             errors.append("reference_solution map must contain non-empty path -> code pairs")
+        else:
+            for k in ref:
+                errors.extend(_validate_safe_rel_path(k, f"reference_solution[{k!r}]"))
+            if not t_errs and set(ref.keys()) != {str(target_path)}:
+                errors.append(
+                    f"reference_solution must strictly patch only target_file {target_path!r}, "
+                    f"got {sorted(ref.keys())}"
+                )
     else:
         errors.append("reference_solution must be a string or path -> code mapping")
 
-    errors.extend(_validate_mutants(record.get("mutants"), min_count=2, allow_files_dict=True))
+    errors.extend(
+        _validate_mutants(
+            record.get("mutants"),
+            min_count=2,
+            allow_files_dict=True,
+            required_target_file=str(target_path) if not t_errs else None,
+        )
+    )
     return errors
 
 
@@ -381,12 +482,19 @@ def validate_spec_decode_suite(record: dict[str, Any]) -> list[str]:
     _require_nonempty_str(record, "title", errors)
     _require_nonempty_str(record, "prompt", errors)
     _require_nonempty_str(record, "starter_code", errors)
-    _require_nonempty_str(record, "reference_solution", errors)
+    ref_code = _require_nonempty_str(record, "reference_solution", errors)
     _require_nonempty_str(record, "test_suite", errors)
     target_tok = record.get("target_output_tokens")
-    if isinstance(target_tok, bool) or not isinstance(target_tok, int) or not (1000 <= target_tok <= 8192):
-        errors.append("target_output_tokens must be an integer between 1000 and 8192")
-    errors.extend(_validate_mutants(record.get("mutants"), min_count=2))
+    if isinstance(target_tok, bool) or not isinstance(target_tok, int) or not (1000 <= target_tok <= 4096):
+        errors.append("target_output_tokens must be an integer between 1000 and 4096")
+    errors.extend(
+        _validate_mutants(
+            record.get("mutants"),
+            min_count=2,
+            allow_patches=True,
+            reference_for_patches=ref_code if ref_code else None,
+        )
+    )
     return errors
 
 
@@ -471,7 +579,19 @@ def normalize_to_parquet_row(
 
     domain = str(record.get("domain") or record.get("category") or pillar)
     subtier = str(record.get("subtier") or record.get("category") or "core")
+
+    # Preserve rich provenance and structural metadata (M3 + Minor 6)
     meta = dict(record.get("metadata") or {})
+    for mkey in (
+        "target_file",
+        "entrypoint",
+        "constraints",
+        "expected_failure_mode",
+        "invariants",
+        "repo_name",
+    ):
+        if mkey in record and record[mkey] is not None and mkey not in meta:
+            meta[mkey] = record[mkey]
     if extra_metadata:
         meta.update(extra_metadata)
 

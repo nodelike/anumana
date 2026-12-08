@@ -12,22 +12,27 @@ from .assembler import TokenCounter, assemble_kv128k_task, assign_bucket_and_dep
 from .batch_client import (
     AnthropicBatchClient,
     BudgetExceededError,
+    PendingIntentError,
     WaveLedger,
     estimate_requests_cost,
     format_cost_estimate,
     parse_batch_result_line,
+    reconcile_submitting_intents,
     submit_wave,
 )
 from .config import (
+    DEFAULT_FULL_BUDGET_USD,
     DEFAULT_STATE_DIR,
     KV128K_BUCKETS,
     KV128K_NEEDLE_DEPTHS,
+    OPUS_MODEL,
     WAVE_PROFILES,
     default_budget_for_wave,
 )
 from .eval_runner import render_comparison_markdown, run_eval_suite
 from .export_parquet import ParquetDependencyError, export_dataset
 from .prompts import build_wave_requests
+from .schemas import validate_qa_critic
 from .verifier import ContaminationScanner, MinHashDeduplicator, verify_task_gates_1_2_5
 
 
@@ -40,6 +45,19 @@ def _load_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def _load_multi_jsonl(raw_inputs: list[Any]) -> list[dict[str, Any]]:
+    paths: list[Path] = []
+    for item in raw_inputs:
+        if isinstance(item, list):
+            paths.extend(Path(p) for p in item)
+        else:
+            paths.append(Path(item))
+    rows: list[dict[str, Any]] = []
+    for p in paths:
+        rows.extend(_load_jsonl(p))
+    return rows
+
+
 def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8") as fh:
@@ -47,24 +65,90 @@ def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
             fh.write(json.dumps(row, sort_keys=True) + "\n")
 
 
-def _extract_candidate_records(raw_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Accept either Anthropic Batch JSONL dumps or pre-parsed task JSONL files."""
-    out: list[dict[str, Any]] = []
+def _infer_repair_tier(record: dict[str, Any]) -> str:
+    """Determine whether a task should route to Opus or Sonnet in Wave 2 repair."""
+    src_model = str(record.get("source_model") or "")
+    if src_model.startswith(OPUS_MODEL):
+        return "opus"
+    if src_model.startswith("claude-sonnet"):
+        return "sonnet"
+    if record.get("kind") in ("distractor", "decoy"):
+        return "sonnet"
+    pillar = str(record.get("pillar") or "")
+    if pillar in ("precision_code", "kv128k_repo"):
+        return "opus"
+    if pillar == "tool_recovery" and record.get("subtier") == "stateful_trap":
+        return "opus"
+    return "sonnet"
+
+
+def _collect_verification_diagnostics(res: dict[str, Any]) -> list[str]:
+    diags: list[str] = []
+    g1 = res.get("gate1")
+    if isinstance(g1, dict) and not g1.get("passed"):
+        for err in g1.get("errors") or []:
+            diags.append(f"gate1: {err}")
+    g2 = res.get("gate2")
+    if isinstance(g2, dict) and not g2.get("passed"):
+        if not g2.get("reference_passed"):
+            diags.append(f"gate2 reference_solution failed: {g2.get('reference_detail', '')}")
+        if not g2.get("noop_failed"):
+            diags.append("gate2 no-op/unfixed candidate unexpectedly passed test_suite")
+        for m in g2.get("mutants") or []:
+            if m.get("compile_error"):
+                diags.append(f"gate2 mutant {m.get('id')} failed to compile: {m.get('detail', '')}")
+            elif not m.get("killed"):
+                diags.append(f"gate2 mutant {m.get('id')} survived test_suite (strengthen tests or sharpen mutant)")
+    g5 = res.get("gate5")
+    if isinstance(g5, dict) and not g5.get("passed"):
+        for err in g5.get("compliance_errors") or []:
+            diags.append(f"gate5 compliance: {err}")
+        for hit in g5.get("contamination_hits") or []:
+            diags.append(f"gate5 13-gram contamination hit ({hit.get('source')}): {hit.get('ngram')}")
+    return diags or ["Verification gate failed"]
+
+
+def _extract_candidate_records(raw_rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Accept Anthropic Batch JSONL dumps or pre-parsed task JSONL files, tracking unparseable/errored rows."""
+    candidates: list[dict[str, Any]] = []
+    batch_errors: list[dict[str, Any]] = []
     for row in raw_rows:
         if "result" in row and "custom_id" in row:
             parsed = parse_batch_result_line(row)
             if parsed["ok"] and isinstance(parsed["parsed"], dict):
                 rec = dict(parsed["parsed"])
                 rec.setdefault("source_model", parsed.get("model") or "")
-                out.append(rec)
+                candidates.append(rec)
+            else:
+                batch_errors.append(
+                    {
+                        "custom_id": parsed.get("custom_id"),
+                        "repairable": False,
+                        "diagnostics": [
+                            f"batch_{parsed.get('result_type')}: {parsed.get('error')} "
+                            f"(stop_reason={parsed.get('stop_reason')})"
+                        ],
+                        "verification": {
+                            "passed": False,
+                            "gate": "batch_parse",
+                            "result_type": parsed.get("result_type"),
+                            "stop_reason": parsed.get("stop_reason"),
+                            "error": parsed.get("error"),
+                        },
+                    }
+                )
         else:
-            out.append(row)
-    return out
+            candidates.append(row)
+    return candidates, batch_errors
 
 
 def cmd_estimate(args: argparse.Namespace) -> int:
     max_usd = default_budget_for_wave(args.wave) if args.max_usd is None else float(args.max_usd)
-    items = build_wave_requests(args.wave, limit_per_workload=args.limit_per_workload)
+    items = build_wave_requests(
+        args.wave,
+        limit_per_workload=args.limit_per_workload,
+        allow_synthetic_for_estimate=True,
+    )
     est = estimate_requests_cost(items, cache_hit_rate=args.cache_hit_rate)
     if args.json:
         print(json.dumps({"wave": args.wave, "max_usd": max_usd, "estimate": est}, indent=2))
@@ -84,10 +168,15 @@ def cmd_submit(args: argparse.Namespace) -> int:
     repair_items = None
     if args.repair_input:
         raw_repairs = _load_jsonl(Path(args.repair_input))
-        repair_items = [
-            (r["task"], r.get("diagnostics") or ["Fix gate failure"], r.get("tier", "opus"))
-            for r in raw_repairs
-        ]
+        repair_items = []
+        for r in raw_repairs:
+            if r.get("repairable") is False:
+                continue
+            if not isinstance(r.get("task"), dict):
+                continue
+            tier = r.get("tier") or _infer_repair_tier(r["task"])
+            diags = r.get("diagnostics") or ["Fix gate or QA failure"]
+            repair_items.append((r["task"], list(diags), str(tier)))
 
     try:
         res = submit_wave(
@@ -95,15 +184,20 @@ def cmd_submit(args: argparse.Namespace) -> int:
             state_dir=Path(args.state_dir),
             dry_run=args.dry_run,
             max_usd=args.max_usd,
+            global_max_usd=args.global_max_usd,
             chunk_size=args.chunk_size,
             limit_per_workload=args.limit_per_workload,
             force=args.force,
+            reconcile=args.reconcile,
             qa_candidates=qa_candidates,
             repair_items=repair_items,
         )
     except BudgetExceededError as exc:
         print(f"BUDGET GUARD BLOCKED SUBMISSION: {exc}", file=sys.stderr)
         return 2
+    except PendingIntentError as exc:
+        print(f"PENDING INTENT BLOCKED SUBMISSION: {exc}", file=sys.stderr)
+        return 3
     except Exception as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
@@ -115,10 +209,10 @@ def cmd_submit(args: argparse.Namespace) -> int:
 
     print(
         f"Submitted wave {args.wave}: {len(res['submitted_batches'])} chunk(s) "
-        f"({res['skipped_chunks']} resumed from ledger)."
+        f"({res['skipped_chunks']} skipped/resumed; committed=${res['committed_usd_after']:.4f})."
     )
     for b in res["submitted_batches"]:
-        tag = "RESUMED" if b["resumed"] else "NEW"
+        tag = f"RESUMED:{b.get('reason', 'ledger')}" if b["resumed"] else "NEW"
         print(f"  [{tag}] {b['workload_id']}#{b['chunk_index']} -> {b['batch_id']} ({b['status']})")
     return 0
 
@@ -126,6 +220,13 @@ def cmd_submit(args: argparse.Namespace) -> int:
 def cmd_status(args: argparse.Namespace) -> int:
     ledger = WaveLedger(args.state_dir)
     client = AnthropicBatchClient() if args.refresh else None
+
+    if client is not None and ledger.pending_intents():
+        rec = reconcile_submitting_intents(client, ledger)
+        print(
+            f"Reconciled {rec['reconciled']} submitting intent(s): "
+            f"{len(rec['matched'])} matched, {len(rec['cleared'])} cleared."
+        )
 
     if args.batch_id:
         if client is not None:
@@ -141,7 +242,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         return 0
 
     batches = ledger.list_wave_batches(args.wave)
-    if not batches:
+    if not batches and not ledger.pending_intents():
         print(f"No batches found in {ledger.ledger_path}" + (f" for wave {args.wave}" if args.wave else ""))
         return 0
 
@@ -156,6 +257,9 @@ def cmd_status(args: argparse.Namespace) -> int:
             f"{bid} | wave={b.get('wave')} | {b.get('workload_id')} | "
             f"status={b.get('processing_status')} | reqs={b.get('request_count')} | counts={counts}"
         )
+    if ledger.pending_intents():
+        print(f"Pending submitting intents: {len(ledger.pending_intents())} (run with --refresh to reconcile)")
+    print(f"Cumulative committed USD: ${ledger.total_committed_usd():.4f}")
     return 0
 
 
@@ -185,22 +289,22 @@ def cmd_fetch(args: argparse.Namespace) -> int:
         ledger.record_download(bid, dest, summary)
         print(
             f"Downloaded {bid} -> {dest} | ok={summary['succeeded']} failed={summary['failed']} "
-            f"parse_err={summary['parse_errors']} cache_hit={summary['cache_hit_ratio'] * 100:.1f}% "
-            f"actual_usd=${summary['actual_usd']:.4f}"
+            f"parse_err={summary['parse_errors']} truncated={summary['truncated_max_tokens']} "
+            f"cache_hit={summary['cache_hit_ratio'] * 100:.1f}% actual_usd=${summary['actual_usd']:.4f}"
         )
     return 0
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
-    raw = _load_jsonl(Path(args.input))
-    candidates = _extract_candidate_records(raw)
+    raw = _load_multi_jsonl(args.input)
+    candidates, batch_errors = _extract_candidate_records(raw)
 
     scanner = ContaminationScanner()
     for corpus_path in args.ref_corpus or []:
         scanner.load_reference_corpus(corpus_path)
 
     passed_125: list[dict[str, Any]] = []
-    failed_records: list[dict[str, Any]] = []
+    failed_records: list[dict[str, Any]] = list(batch_errors)
 
     for rec in candidates:
         res = verify_task_gates_1_2_5(rec, scanner=scanner)
@@ -210,21 +314,101 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 enriched["mutation_kill_rate"] = res["mutation_kill_rate"]
             passed_125.append(enriched)
         else:
-            failed_records.append({"task": rec, "verification": res})
+            failed_records.append(
+                {
+                    "task_id": rec.get("task_id") or rec.get("module_id"),
+                    "task": rec,
+                    "diagnostics": _collect_verification_diagnostics(res),
+                    "tier": _infer_repair_tier(rec),
+                    "repairable": True,
+                    "verification": res,
+                }
+            )
 
     dedup = MinHashDeduplicator(threshold=args.dedup_threshold)
     unique_records, dropped_dups = dedup.filter_records(passed_125)
     for dup in dropped_dups:
-        failed_records.append({"task_id": dup["item_id"], "verification": dup})
+        failed_records.append(
+            {
+                "task_id": dup["item_id"],
+                "repairable": False,
+                "diagnostics": [f"gate4 near-duplicate of {dup['duplicate_of']} (jaccard={dup['jaccard']})"],
+                "verification": dup,
+            }
+        )
 
     if args.out:
         _write_jsonl(Path(args.out), unique_records)
     if args.failed_out:
         _write_jsonl(Path(args.failed_out), failed_records)
 
+    gate_fail_count = len(candidates) - len(passed_125)
     print(
-        f"Verified {len(candidates)} candidate(s): {len(unique_records)} PASSED (Gates 1,2,4,5), "
-        f"{len(dropped_dups)} duplicates dropped, {len(failed_records) - len(dropped_dups)} failed Gates 1/2/5."
+        f"Verified {len(candidates)} candidate(s) (+ {len(batch_errors)} batch/parse errors): "
+        f"{len(unique_records)} PASSED (Gates 1,2,4,5), "
+        f"{len(dropped_dups)} duplicates dropped, {gate_fail_count} failed Gates 1/2/5."
+    )
+    return 0
+
+
+def cmd_qa_merge(args: argparse.Namespace) -> int:
+    """Join Haiku QA critic results onto verified tasks, writing passed tasks and repair JSONL."""
+    tasks = _load_multi_jsonl(args.tasks)
+    raw_qa = _load_multi_jsonl(args.qa_results)
+    qa_records, qa_parse_errors = _extract_candidate_records(raw_qa)
+
+    qa_by_id: dict[str, dict[str, Any]] = {}
+    invalid_qa = 0
+    for q in qa_records:
+        if validate_qa_critic(q):
+            invalid_qa += 1
+            continue
+        qa_by_id[str(q["task_id"])] = q
+
+    passed_out: list[dict[str, Any]] = []
+    repair_out: list[dict[str, Any]] = []
+    missing_qa = 0
+
+    for task in tasks:
+        tid = str(task.get("task_id") or "")
+        q = qa_by_id.get(tid)
+        if q is None:
+            missing_qa += 1
+            continue
+        qa_score = round((int(q["spec_clarity"]) + int(q["no_leakage"]) + int(q["edge_case_depth"])) / 3.0, 2)
+        enriched = dict(task)
+        enriched["qa_score"] = qa_score
+        enriched["qa_audit"] = q
+        if q["pass_qa"] is True and q["eval_only_compliant"] is True:
+            passed_out.append(enriched)
+        else:
+            diags = [f"qa issue: {iss}" for iss in (q.get("issues") or [])]
+            if q.get("repair_hint"):
+                diags.append(f"qa repair_hint: {q['repair_hint']}")
+            if not diags:
+                diags.append(
+                    f"qa failed (spec_clarity={q['spec_clarity']}, no_leakage={q['no_leakage']}, "
+                    f"edge_case_depth={q['edge_case_depth']})"
+                )
+            repair_out.append(
+                {
+                    "task_id": tid,
+                    "task": task,
+                    "diagnostics": diags,
+                    "tier": _infer_repair_tier(task),
+                    "repairable": True,
+                    "qa_audit": q,
+                }
+            )
+
+    _write_jsonl(Path(args.out), passed_out)
+    if args.repair_out:
+        _write_jsonl(Path(args.repair_out), repair_out)
+
+    print(
+        f"QA merge complete: {len(passed_out)} PASSED QA -> {args.out}, "
+        f"{len(repair_out)} queued for repair, {missing_qa} missing QA, "
+        f"{invalid_qa + len(qa_parse_errors)} invalid/unparseable QA rows."
     )
     return 0
 
@@ -332,11 +516,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_sub = sub.add_parser("submit", help="Submit a wave to Anthropic Message Batches with budget guard")
     p_sub.add_argument("--wave", default="wave0-smoke", choices=sorted(WAVE_PROFILES))
     p_sub.add_argument("--dry-run", action="store_true", help="Estimate and validate without submitting")
-    p_sub.add_argument("--max-usd", type=float, default=None, help="Hard spend ceiling in USD")
+    p_sub.add_argument("--max-usd", type=float, default=None, help="Hard per-wave spend ceiling in USD")
+    p_sub.add_argument("--global-max-usd", type=float, default=DEFAULT_FULL_BUDGET_USD, help="Cumulative ceiling across all waves")
     p_sub.add_argument("--chunk-size", type=int, default=500, help="Max requests per parallel batch chunk")
     p_sub.add_argument("--state-dir", default=str(DEFAULT_STATE_DIR))
     p_sub.add_argument("--limit-per-workload", type=int, default=None)
     p_sub.add_argument("--force", action="store_true", help="Re-submit chunks already present in ledger")
+    p_sub.add_argument("--reconcile", action="store_true", help="Reconcile pending 'submitting' intents via GET /messages/batches first")
     p_sub.add_argument("--qa-input", default=None, help="Verified task JSONL for wave2-qa-repair")
     p_sub.add_argument("--repair-input", default=None, help="Failed near-miss JSONL for wave2-qa-repair")
     p_sub.set_defaults(func=cmd_submit)
@@ -346,7 +532,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_st.add_argument("--wave", default=None)
     p_st.add_argument("--batch-id", default=None)
     p_st.add_argument("--state-dir", default=str(DEFAULT_STATE_DIR))
-    p_st.add_argument("--refresh", action="store_true", help="Poll Anthropic API for live batch status")
+    p_st.add_argument("--refresh", action="store_true", help="Poll Anthropic API and reconcile pending intents")
     p_st.set_defaults(func=cmd_status)
 
     # fetch
@@ -360,12 +546,20 @@ def build_parser() -> argparse.ArgumentParser:
 
     # verify
     p_vf = sub.add_parser("verify", help="Run Gates 1, 2, 4, and 5 local verification pipeline")
-    p_vf.add_argument("--input", required=True, help="Input JSONL (batch download or parsed tasks)")
+    p_vf.add_argument("--input", required=True, action="append", nargs="+", help="Input JSONL file(s) (batch downloads or tasks)")
     p_vf.add_argument("--out", default=None, help="Output JSONL of verified passing tasks")
-    p_vf.add_argument("--failed-out", default=None, help="Output JSONL of failed tasks and diagnostics")
+    p_vf.add_argument("--failed-out", default=None, help="Output JSONL of failed tasks and repair diagnostics")
     p_vf.add_argument("--ref-corpus", action="append", default=[], help="Reference benchmark file for 13-gram scan")
     p_vf.add_argument("--dedup-threshold", type=float, default=0.75)
     p_vf.set_defaults(func=cmd_verify)
+
+    # qa-merge
+    p_qm = sub.add_parser("qa-merge", help="Join Haiku QA critic results onto verified tasks and emit repair queue")
+    p_qm.add_argument("--tasks", required=True, action="append", nargs="+", help="Verified tasks JSONL file(s)")
+    p_qm.add_argument("--qa-results", required=True, action="append", nargs="+", help="Downloaded Haiku QA critic JSONL file(s)")
+    p_qm.add_argument("--out", required=True, help="Output JSONL of QA-approved tasks with qa_score")
+    p_qm.add_argument("--repair-out", default=None, help="Output JSONL of QA-rejected tasks formatted for Wave 2 repair")
+    p_qm.set_defaults(func=cmd_qa_merge)
 
     # assemble
     p_as = sub.add_parser("assemble", help="Run Gate 3 exact 16K/32K/64K/128K repo assembler for Pillar 2")

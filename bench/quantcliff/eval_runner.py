@@ -2,7 +2,8 @@
 
 Evaluates any OpenAI-compatible inference server (oMLX, vLLM, Colab BF16, llama-server)
 across all 4 pillars using local sandboxed code execution and deterministic mock-tool
-replay, emitting paired JSON results and zero-em-dash Markdown comparison tables.
+replay, measuring pure inference timing (excluding sandbox grading), capturing server
+timings / reasoning telemetry, and emitting paired JSON + Markdown comparison tables.
 """
 
 from __future__ import annotations
@@ -27,11 +28,13 @@ from .verifier import (
     _run_c_task,
     _run_python_repo,
     _run_python_single_file,
+    _run_rust_repo,
     _run_rust_task,
     _run_sqlite_task,
 )
 
 _CODE_FENCE_RE = re.compile(r"```(?:[a-zA-Z0-9_+-]+)?\s*\n(.*?)```", re.DOTALL)
+_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 
 
 def _normalize_root(base_url: str) -> str:
@@ -105,12 +108,50 @@ def _openai_chat(
     return out, time.monotonic() - t0
 
 
+def strip_think_tags(text: str) -> tuple[str, int]:
+    """Remove <think>...</think> blocks and return (cleaned_text, stripped_chars)."""
+    if not text:
+        return "", 0
+    stripped_chars = sum(len(m.group(0)) for m in _THINK_BLOCK_RE.finditer(text))
+    cleaned = _THINK_BLOCK_RE.sub("", text)
+    # Also handle an unclosed leading <think> block cleanly if </think> is present
+    if "</think>" in cleaned.lower():
+        idx = cleaned.lower().rfind("</think>")
+        stripped_chars += idx + len("</think>")
+        cleaned = cleaned[idx + len("</think>") :]
+    return cleaned.strip(), stripped_chars
+
+
 def extract_code_candidate(text: str) -> str:
-    """Extract the largest fenced code block if present, otherwise return trimmed raw text."""
-    matches = _CODE_FENCE_RE.findall(text or "")
+    """Strip <think> blocks and extract the LAST fenced code block (or trimmed raw text)."""
+    cleaned, _ = strip_think_tags(text or "")
+    matches = _CODE_FENCE_RE.findall(cleaned)
     if matches:
-        return max(matches, key=len).strip()
-    return (text or "").strip()
+        return matches[-1].strip()
+    return cleaned.strip()
+
+
+def _extract_server_tps(resp: dict[str, Any]) -> float | None:
+    timings = resp.get("timings")
+    if isinstance(timings, dict):
+        val = timings.get("predicted_per_second")
+        if isinstance(val, (int, float)) and val > 0:
+            return round(float(val), 2)
+    usage = resp.get("usage")
+    if isinstance(usage, dict):
+        val = usage.get("generation_tokens_per_second")
+        if isinstance(val, (int, float)) and val > 0:
+            return round(float(val), 2)
+    return None
+
+
+def _extract_reasoning_tokens(usage: dict[str, Any]) -> int | None:
+    details = usage.get("completion_tokens_details")
+    if isinstance(details, dict):
+        val = details.get("reasoning_tokens")
+        if isinstance(val, int) and not isinstance(val, bool):
+            return val
+    return None
 
 
 def _grade_code_row(
@@ -127,7 +168,7 @@ def _grade_code_row(
     if not candidate_code.strip():
         return False, "empty completion"
 
-    if pillar == "kv128k_repo" and lang == "python":
+    if pillar == "kv128k_repo" and lang in ("python", "rust"):
         needle_files = json.loads(row.get("starter_code") or "[]")
         base_files = {nf["path"]: nf["content"] for nf in needle_files if isinstance(nf, dict) and "path" in nf}
         meta = json.loads(row.get("metadata_json") or "{}")
@@ -137,6 +178,8 @@ def _grade_code_row(
             target_file = next(iter(ref_obj.keys()), None)
         if not target_file:
             return False, "missing target_file metadata"
+        if lang == "rust":
+            return _run_rust_repo(base_files, {target_file: candidate_code}, test_suite, compiled_timeout_s)
         return _run_python_repo(base_files, {target_file: candidate_code}, test_suite, python_timeout_s)
 
     if lang == "python":
@@ -160,13 +203,18 @@ def evaluate_single_row(
     max_tool_turns: int = 12,
     timeout: int = 600,
 ) -> dict[str, Any]:
-    """Evaluate one QuantCliff row against an OpenAI-compatible endpoint."""
+    """Evaluate one QuantCliff row against an OpenAI-compatible endpoint with pure HTTP inference timing."""
     pillar = str(row["pillar"])
     task_id = str(row["task_id"])
-    t_start = time.monotonic()
 
     prompt_tokens = 0
     completion_tokens = 0
+    reasoning_tokens_total = 0
+    saw_reasoning_tokens = False
+    reasoning_chars = 0
+    finish_reason: str | None = None
+    infer_seconds = 0.0
+    server_tps_samples: list[float] = []
 
     try:
         if pillar == "tool_recovery":
@@ -185,7 +233,7 @@ def evaluate_single_row(
 
             for turn in range(max_tool_turns):
                 turns_used = turn + 1
-                resp, _ = _openai_chat(
+                resp, call_secs = _openai_chat(
                     root_url,
                     {
                         "model": model,
@@ -196,20 +244,33 @@ def evaluate_single_row(
                     api_key,
                     timeout=timeout,
                 )
+                infer_seconds += call_secs
+                stps = _extract_server_tps(resp)
+                if stps is not None:
+                    server_tps_samples.append(stps)
+
                 usage = resp.get("usage") or {}
                 prompt_tokens += int(usage.get("prompt_tokens") or 0)
                 completion_tokens += int(usage.get("completion_tokens") or 0)
+                rtok = _extract_reasoning_tokens(usage)
+                if rtok is not None:
+                    saw_reasoning_tokens = True
+                    reasoning_tokens_total += rtok
 
                 choice = (resp.get("choices") or [{}])[0]
+                finish_reason = choice.get("finish_reason")
                 msg = choice.get("message") or {}
+                reasoning_chars += len(str(msg.get("reasoning_content") or msg.get("reasoning") or ""))
                 tool_calls = msg.get("tool_calls") or []
-                content = str(msg.get("content") or "")
+                raw_content = str(msg.get("content") or "")
+                cleaned_content, think_chars = strip_think_tags(raw_content)
+                reasoning_chars += think_chars
 
                 if not tool_calls:
-                    final_answer = content
+                    final_answer = cleaned_content
                     break
 
-                messages.append({"role": "assistant", "content": content, "tool_calls": tool_calls})
+                messages.append({"role": "assistant", "content": raw_content, "tool_calls": tool_calls})
                 for tc in tool_calls:
                     fn = tc.get("function") or {}
                     tool_out = sim.invoke_tool(str(fn.get("name") or ""), fn.get("arguments"))
@@ -223,7 +284,12 @@ def evaluate_single_row(
 
             passed, failures = sim.evaluate_assertions(final_answer)
             detail = "ok" if passed else "; ".join(failures)[:400]
-            elapsed = time.monotonic() - t_start
+            end_to_end_tps = round(completion_tokens / max(infer_seconds, 1e-6), 2) if completion_tokens > 0 else 0.0
+            reported_tps = (
+                round(sum(server_tps_samples) / len(server_tps_samples), 2)
+                if server_tps_samples
+                else end_to_end_tps
+            )
             return {
                 "task_id": task_id,
                 "pillar": pillar,
@@ -233,13 +299,20 @@ def evaluate_single_row(
                 "passed": passed,
                 "detail": detail,
                 "turns": turns_used,
-                "seconds": round(elapsed, 3),
+                "finish_reason": finish_reason,
+                "infer_seconds": round(infer_seconds, 3),
+                "seconds": round(infer_seconds, 3),
                 "prompt_tokens": prompt_tokens,
                 "completion_tokens": completion_tokens,
-                "decode_tps": round(completion_tokens / max(elapsed, 1e-6), 2),
+                "reasoning_tokens": reasoning_tokens_total if saw_reasoning_tokens else None,
+                "reasoning_chars": reasoning_chars,
+                "server_predicted_tps": round(sum(server_tps_samples) / len(server_tps_samples), 2) if server_tps_samples else None,
+                "end_to_end_tps": end_to_end_tps,
+                "decode_tps": reported_tps,
+                "tps_source": "server_timings" if server_tps_samples else "end_to_end",
             }
 
-        # Code generation pillars
+        # Code generation pillars: time HTTP inference strictly separately from sandbox grading
         sys_msg = (
             "Solve the following programming benchmark task accurately. "
             "Return only the complete solution code inside a single fenced code block."
@@ -248,7 +321,7 @@ def evaluate_single_row(
         if pillar == "spec_decode_suite" and row.get("starter_code"):
             user_msg += f"\n\nSTARTER CODE:\n```\n{row['starter_code']}\n```"
 
-        resp, _ = _openai_chat(
+        resp, infer_seconds = _openai_chat(
             root_url,
             {
                 "model": model,
@@ -264,11 +337,30 @@ def evaluate_single_row(
         usage = resp.get("usage") or {}
         prompt_tokens = int(usage.get("prompt_tokens") or 0)
         completion_tokens = int(usage.get("completion_tokens") or 0)
+        rtok = _extract_reasoning_tokens(usage)
+        if rtok is not None:
+            saw_reasoning_tokens = True
+            reasoning_tokens_total = rtok
+
         choice = (resp.get("choices") or [{}])[0]
-        raw_text = str((choice.get("message") or {}).get("content") or "")
+        finish_reason = choice.get("finish_reason")
+        msg = choice.get("message") or {}
+        reasoning_chars += len(str(msg.get("reasoning_content") or msg.get("reasoning") or ""))
+        raw_text = str(msg.get("content") or "")
+        _, think_chars = strip_think_tags(raw_text)
+        reasoning_chars += think_chars
+
         candidate_code = extract_code_candidate(raw_text)
+
+        # Sandbox grading is excluded from infer_seconds
+        t_grade = time.monotonic()
         passed, detail = _grade_code_row(row, candidate_code)
-        elapsed = time.monotonic() - t_start
+        grade_seconds = time.monotonic() - t_grade
+
+        server_tps = _extract_server_tps(resp)
+        end_to_end_tps = round(completion_tokens / max(infer_seconds, 1e-6), 2) if completion_tokens > 0 else 0.0
+        reported_tps = server_tps if server_tps is not None else end_to_end_tps
+
         return {
             "task_id": task_id,
             "pillar": pillar,
@@ -277,14 +369,21 @@ def evaluate_single_row(
             "needle_depth": float(row.get("needle_depth", -1.0)),
             "passed": passed,
             "detail": detail[:400],
-            "seconds": round(elapsed, 3),
+            "finish_reason": finish_reason,
+            "infer_seconds": round(infer_seconds, 3),
+            "grade_seconds": round(grade_seconds, 3),
+            "seconds": round(infer_seconds, 3),
             "prompt_tokens": prompt_tokens,
             "completion_tokens": completion_tokens,
-            "decode_tps": round(completion_tokens / max(elapsed, 1e-6), 2),
+            "reasoning_tokens": reasoning_tokens_total if saw_reasoning_tokens else None,
+            "reasoning_chars": reasoning_chars,
+            "server_predicted_tps": server_tps,
+            "end_to_end_tps": end_to_end_tps,
+            "decode_tps": reported_tps,
+            "tps_source": "server_timings" if server_tps is not None else "end_to_end",
         }
 
     except Exception as exc:
-        elapsed = time.monotonic() - t_start
         return {
             "task_id": task_id,
             "pillar": pillar,
@@ -293,10 +392,17 @@ def evaluate_single_row(
             "needle_depth": float(row.get("needle_depth", -1.0)),
             "passed": False,
             "detail": f"eval_error: {exc}"[:400],
-            "seconds": round(elapsed, 3),
+            "finish_reason": finish_reason,
+            "infer_seconds": round(infer_seconds, 3),
+            "seconds": round(infer_seconds, 3),
             "prompt_tokens": prompt_tokens,
             "completion_tokens": completion_tokens,
+            "reasoning_tokens": reasoning_tokens_total if saw_reasoning_tokens else None,
+            "reasoning_chars": reasoning_chars,
+            "server_predicted_tps": None,
+            "end_to_end_tps": 0.0,
             "decode_tps": 0.0,
+            "tps_source": "none",
         }
 
 
@@ -330,8 +436,10 @@ def summarize_eval_results(
             }
         return out
 
-    tps_vals = [float(r["decode_tps"]) for r in results if r.get("completion_tokens", 0) > 0 and r.get("seconds", 0) > 0]
+    tps_vals = [float(r["decode_tps"]) for r in results if r.get("decode_tps", 0) > 0]
+    e2e_vals = [float(r["end_to_end_tps"]) for r in results if r.get("end_to_end_tps", 0) > 0]
     mean_tps = round(sum(tps_vals) / len(tps_vals), 2) if tps_vals else 0.0
+    mean_e2e_tps = round(sum(e2e_vals) / len(e2e_vals), 2) if e2e_vals else 0.0
 
     return {
         "benchmark": "QuantCliff-128K",
@@ -347,6 +455,7 @@ def summarize_eval_results(
             "total": total,
             "pass_at_1": round(passed_total / total, 4) if total else 0.0,
             "mean_decode_tps": mean_tps,
+            "mean_end_to_end_tps": mean_e2e_tps,
         },
         "by_pillar": _group_stats(lambda r: r["pillar"]),
         "by_language": _group_stats(lambda r: r["language"]),
@@ -389,7 +498,6 @@ def render_comparison_markdown(reports: list[dict[str, Any]]) -> str:
         ]
         lines.append("| " + " | ".join(row_cells) + " |")
 
-    # Optional KV-128K bucket breakdown if present in any run
     all_buckets = sorted(
         {int(b) for rep in reports for b in (rep.get("by_kv128k_bucket") or {}).keys()}
     )

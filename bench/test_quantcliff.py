@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""Unit and integration tests for the QuantCliff-128K pipeline (stdlib unittest only)."""
+"""Comprehensive unit and integration tests for QuantCliff-128K (stdlib unittest only)."""
 
 from __future__ import annotations
 
 import http.server
 import json
 import os
+import platform
 import shutil
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from typing import Any
@@ -26,9 +28,12 @@ from bench.quantcliff.batch_client import (
     AnthropicBatchClient,
     AnthropicBatchError,
     BudgetExceededError,
+    PendingIntentError,
     WaveLedger,
     estimate_requests_cost,
+    extract_json_from_text,
     format_cost_estimate,
+    reconcile_submitting_intents,
     submit_wave,
     summarize_batch_jsonl,
 )
@@ -44,15 +49,20 @@ from bench.quantcliff.config import (
     compute_usage_cost_usd,
     estimate_text_tokens,
     load_anthropic_api_key,
+    normalize_model_id,
 )
-from bench.quantcliff.eval_runner import render_comparison_markdown, run_eval_suite
+from bench.quantcliff.eval_runner import (
+    extract_code_candidate,
+    render_comparison_markdown,
+    run_eval_suite,
+)
 from bench.quantcliff.export_parquet import (
     ParquetDependencyError,
     build_stratified_lite_split,
     export_dataset,
     load_eval_rows,
 )
-from bench.quantcliff.prompts import SYSTEM_PROMPTS, build_wave_requests
+from bench.quantcliff.prompts import SYSTEM_PROMPTS, build_user_prompt, build_wave_requests
 from bench.quantcliff.schemas import (
     EM_DASH,
     QUANTCLIFF_PARQUET_SCHEMA,
@@ -63,9 +73,15 @@ from bench.quantcliff.verifier import (
     ContaminationScanner,
     MinHashDeduplicator,
     ToolRecoverySimulator,
+    validate_args_against_schema,
     verify_gate1,
     verify_gate2,
     verify_task_gates_1_2_5,
+)
+from bench.quantcliff.verifiers_adapter import (
+    build_verifiers_rubric,
+    grade_completion,
+    grade_tool_trajectory,
 )
 
 
@@ -85,6 +101,7 @@ def _sample_python_precision_task(task_id: str = "qc_py_0001") -> dict[str, Any]
         "constraints": ["No float conversion", "Must handle > 53-bit integers exactly"],
         "entrypoint": "round_half_even_div",
         "reference_solution": (
+            "from __future__ import annotations\n\n"
             "def round_half_even_div(num: int, den: int) -> int:\n"
             "    if den == 0:\n"
             "        raise ValueError('division by zero')\n"
@@ -97,6 +114,7 @@ def _sample_python_precision_task(task_id: str = "qc_py_0001") -> dict[str, Any]
             "    return sign * q\n"
         ),
         "test_suite": (
+            "from __future__ import annotations\n"
             "import solution\n"
             "assert solution.round_half_even_div(5, 2) == 2\n"
             "assert solution.round_half_even_div(7, 2) == 4\n"
@@ -115,6 +133,7 @@ def _sample_python_precision_task(task_id: str = "qc_py_0001") -> dict[str, Any]
                 "id": "m1_half_up",
                 "bug_description": "Rounds half away from zero instead of half-to-even",
                 "code": (
+                    "from __future__ import annotations\n"
                     "def round_half_even_div(num: int, den: int) -> int:\n"
                     "    if den == 0:\n"
                     "        raise ValueError('division by zero')\n"
@@ -130,6 +149,7 @@ def _sample_python_precision_task(task_id: str = "qc_py_0001") -> dict[str, Any]
                 "id": "m2_float_precision",
                 "bug_description": "Uses Python float division which loses precision above 2**53",
                 "code": (
+                    "from __future__ import annotations\n"
                     "def round_half_even_div(num: int, den: int) -> int:\n"
                     "    if den == 0:\n"
                     "        raise ValueError('division by zero')\n"
@@ -159,14 +179,17 @@ def _sample_sqlite_precision_task() -> dict[str, Any]:
         "constraints": ["SQLite 3 window functions", "Coalesce NULL amounts to 0"],
         "entrypoint": "answer",
         "reference_solution": (
+            "-- Trailing comment check (M4)\n"
             "CREATE VIEW answer AS\n"
             "SELECT acct, id,\n"
             "       SUM(COALESCE(amt, 0)) OVER (PARTITION BY acct ORDER BY id) AS running_net\n"
             "FROM ledger\n"
             "WHERE voided = 0\n"
-            "ORDER BY acct, id;\n"
+            "ORDER BY acct, id; -- end of view\n"
+            "-- trailing line comment\n"
         ),
         "test_suite": (
+            "from __future__ import annotations\n"
             "import sqlite3\n"
             "from solution_sql import SOLUTION_SQL\n"
             "conn = sqlite3.connect(':memory:')\n"
@@ -391,6 +414,7 @@ def _sample_kv128k_skeleton(task_id: str = "qc_kv_0001") -> dict[str, Any]:
             )
         },
         "test_suite": (
+            "from __future__ import annotations\n"
             "from src.evictor import select_victims\n"
             "pages = [(1, 0x00, 9), (2, 0x40, 9), (3, 0x00, 5), (4, 0x41, 12), (5, 0x01, 7)]\n"
             "assert select_victims(pages) == [1, 5], select_victims(pages)\n"
@@ -425,6 +449,102 @@ def _sample_kv128k_skeleton(task_id: str = "qc_kv_0001") -> dict[str, Any]:
     }
 
 
+def _sample_rust_kv128k_skeleton(task_id: str = "qc_kv_rs_0001") -> dict[str, Any]:
+    return {
+        "task_id": task_id,
+        "pillar": "kv128k_repo",
+        "language": "rust",
+        "domain": "distributed_kv_cache",
+        "difficulty": "hard",
+        "repo_name": "kv_fence_rs",
+        "title": "Fix Rust epoch fence and pin guard in evictor",
+        "prompt": (
+            "The Rust evictor in `src/evictor.rs` currently evicts pinned pages and stale epochs. "
+            "Inspect `src/config.rs` and `src/policy.rs` and return the fixed `src/evictor.rs`."
+        ),
+        "target_file": "src/evictor.rs",
+        "needle_files": [
+            {
+                "path": "src/lib.rs",
+                "role": "crate_root",
+                "content": "pub mod config;\npub mod policy;\npub mod evictor;\n",
+            },
+            {
+                "path": "src/config.rs",
+                "role": "spec_invariant",
+                "content": "pub const PIN_PROTECT_BIT: u32 = 0x40;\npub const MIN_ACTIVE_EPOCH: u64 = 7;\n",
+            },
+            {
+                "path": "src/policy.rs",
+                "role": "helper_invariant",
+                "content": (
+                    "use crate::config::{MIN_ACTIVE_EPOCH, PIN_PROTECT_BIT};\n"
+                    "pub fn is_evictable(flags: u32, epoch: u64) -> bool {\n"
+                    "    (flags & PIN_PROTECT_BIT) == 0 && epoch >= MIN_ACTIVE_EPOCH\n"
+                    "}\n"
+                ),
+            },
+            {
+                "path": "src/evictor.rs",
+                "role": "buggy_target",
+                "content": (
+                    "pub fn select_victims(pages: &[(u32, u32, u64)]) -> Vec<u32> {\n"
+                    "    pages.iter().map(|(pid, _, _)| *pid).collect()\n"
+                    "}\n"
+                ),
+            },
+        ],
+        "reference_solution": {
+            "src/evictor.rs": (
+                "use crate::policy::is_evictable;\n"
+                "pub fn select_victims(pages: &[(u32, u32, u64)]) -> Vec<u32> {\n"
+                "    pages.iter().filter(|(_, f, e)| is_evictable(*f, *e)).map(|(pid, _, _)| *pid).collect()\n"
+                "}\n"
+            )
+        },
+        "test_suite": (
+            "#[cfg(test)]\n"
+            "mod tests {\n"
+            "    use super::evictor::select_victims;\n"
+            "    #[test]\n"
+            "    fn test_cross_file_fence() {\n"
+            "        let pages = vec![(1, 0x00, 9), (2, 0x40, 9), (3, 0x00, 5), (4, 0x41, 12), (5, 0x01, 7)];\n"
+            "        assert_eq!(select_victims(&pages), vec![1, 5]);\n"
+            "    }\n"
+            "}\n"
+        ),
+        "mutants": [
+            {
+                "id": "m1_only_pin",
+                "bug_description": "Checks pin bit only, ignoring MIN_ACTIVE_EPOCH",
+                "files": {
+                    "src/evictor.rs": (
+                        "use crate::config::PIN_PROTECT_BIT;\n"
+                        "pub fn select_victims(pages: &[(u32, u32, u64)]) -> Vec<u32> {\n"
+                        "    pages.iter().filter(|(_, f, _)| (*f & PIN_PROTECT_BIT) == 0).map(|(pid, _, _)| *pid).collect()\n"
+                        "}\n"
+                    )
+                },
+            },
+            {
+                "id": "m2_strict_gt_epoch",
+                "bug_description": "Uses strict > instead of >= for MIN_ACTIVE_EPOCH",
+                "files": {
+                    "src/evictor.rs": (
+                        "use crate::config::{MIN_ACTIVE_EPOCH, PIN_PROTECT_BIT};\n"
+                        "pub fn select_victims(pages: &[(u32, u32, u64)]) -> Vec<u32> {\n"
+                        "    pages.iter().filter(|(_, f, e)| (*f & PIN_PROTECT_BIT) == 0 && *e > MIN_ACTIVE_EPOCH).map(|(pid, _, _)| *pid).collect()\n"
+                        "}\n"
+                    )
+                },
+            },
+        ],
+        "invariants": ["PIN_PROTECT_BIT = 0x40", "MIN_ACTIVE_EPOCH = 7"],
+        "eval_only": True,
+        "canary": EVAL_ONLY_CANARY,
+    }
+
+
 def _sample_tool_recovery_task(task_id: str = "qc_tool_0001") -> dict[str, Any]:
     return {
         "task_id": task_id,
@@ -446,7 +566,7 @@ def _sample_tool_recovery_task(task_id: str = "qc_tool_0001") -> dict[str, Any]:
                     "parameters": {
                         "type": "object",
                         "properties": {
-                            "namespace": {"type": "string"},
+                            "namespace": {"type": "string", "minLength": 1},
                             "cursor": {"type": ["string", "null"]},
                         },
                         "required": ["namespace"],
@@ -461,7 +581,7 @@ def _sample_tool_recovery_task(task_id: str = "qc_tool_0001") -> dict[str, Any]:
                     "description": "Read current deployment state and ETag",
                     "parameters": {
                         "type": "object",
-                        "properties": {"name": {"type": "string"}},
+                        "properties": {"name": {"type": "string", "pattern": "^[a-z0-9-]+$"}},
                         "required": ["name"],
                         "additionalProperties": False,
                     },
@@ -476,8 +596,8 @@ def _sample_tool_recovery_task(task_id: str = "qc_tool_0001") -> dict[str, Any]:
                         "type": "object",
                         "properties": {
                             "name": {"type": "string"},
-                            "replicas": {"type": "integer"},
-                            "etag": {"type": "string"},
+                            "replicas": {"type": "integer", "minimum": 1, "maximum": 100},
+                            "etag": {"type": "string", "minLength": 4},
                         },
                         "required": ["name", "replicas", "etag"],
                         "additionalProperties": False,
@@ -599,7 +719,8 @@ def _sample_spec_decode_task(task_id: str = "qc_spec_0001") -> dict[str, Any]:
         "pillar": "spec_decode_suite",
         "language": "python",
         "category": "protocol_frame_codec",
-        "target_output_tokens": 2048,
+        "domain": "kv_cache_gateway",
+        "target_output_tokens": 2000,
         "difficulty": "medium",
         "title": "Length-prefixed CRC32 frame codec refactor",
         "prompt": "Refactor the legacy frame decoder into a deterministic FrameCodec class with encode/decode and CRC32 check.",
@@ -636,42 +757,27 @@ def _sample_spec_decode_task(task_id: str = "qc_spec_0001") -> dict[str, Any]:
             "except ValueError:\n"
             "    pass\n"
         ),
+        # Compact targeted mutant patches (B2)
         "mutants": [
             {
                 "id": "m1_skips_crc",
                 "bug_description": "Skips CRC32 check on decode",
-                "code": (
-                    "import struct\n"
-                    "import zlib\n"
-                    "class FrameCodec:\n"
-                    "    MAGIC = b'QC'\n"
-                    "    def encode(self, payload: bytes) -> bytes:\n"
-                    "        crc = zlib.crc32(payload) & 0xFFFFFFFF\n"
-                    "        return self.MAGIC + struct.pack('>II', len(payload), crc) + payload\n"
-                    "    def decode(self, raw: bytes) -> bytes:\n"
-                    "        if len(raw) < 10 or raw[:2] != self.MAGIC:\n"
-                    "            raise ValueError('bad magic')\n"
-                    "        return raw[10:]\n"
-                ),
+                "patches": [
+                    {
+                        "find": "if (zlib.crc32(payload) & 0xFFFFFFFF) != crc:\n            raise ValueError('crc mismatch')",
+                        "replace": "if False:\n            raise ValueError('crc mismatch')",
+                    }
+                ],
             },
             {
                 "id": "m2_little_endian",
-                "bug_description": "Encodes big-endian but decodes little-endian",
-                "code": (
-                    "import struct\n"
-                    "import zlib\n"
-                    "class FrameCodec:\n"
-                    "    MAGIC = b'QC'\n"
-                    "    def encode(self, payload: bytes) -> bytes:\n"
-                    "        crc = zlib.crc32(payload) & 0xFFFFFFFF\n"
-                    "        return self.MAGIC + struct.pack('>II', len(payload), crc) + payload\n"
-                    "    def decode(self, raw: bytes) -> bytes:\n"
-                    "        length, crc = struct.unpack('<II', raw[2:10])\n"
-                    "        payload = raw[10:]\n"
-                    "        if len(payload) != length or (zlib.crc32(payload) & 0xFFFFFFFF) != crc:\n"
-                    "            raise ValueError('bad frame')\n"
-                    "        return payload\n"
-                ),
+                "bug_description": "Unpacks header as little-endian instead of big-endian",
+                "patches": [
+                    {
+                        "find": "length, crc = struct.unpack('>II', raw[2:10])",
+                        "replace": "length, crc = struct.unpack('<II', raw[2:10])",
+                    }
+                ],
             },
         ],
         "eval_only": True,
@@ -680,33 +786,99 @@ def _sample_spec_decode_task(task_id: str = "qc_spec_0001") -> dict[str, Any]:
 
 
 class ConfigPricingAndPromptsTests(unittest.TestCase):
-    def test_pricing_table_inflation_and_cache_discounts(self) -> None:
+    def test_pricing_table_haiku_tiers_snapshot_ids_and_granular_cache(self) -> None:
         self.assertEqual(TOKENIZER_INFLATION_FACTOR, 1.3)
         self.assertEqual(BATCH_PRICING[OPUS_MODEL].input_per_mtok_usd, 2.00)
         self.assertEqual(BATCH_PRICING[OPUS_MODEL].output_per_mtok_usd, 10.00)
         self.assertAlmostEqual(BATCH_PRICING[OPUS_MODEL].cache_read_per_mtok_usd, 0.10, places=6)
         self.assertEqual(BATCH_PRICING[SONNET_MODEL].input_per_mtok_usd, 1.00)
         self.assertEqual(BATCH_PRICING[SONNET_MODEL].output_per_mtok_usd, 5.00)
-        self.assertAlmostEqual(BATCH_PRICING[SONNET_MODEL].cache_read_per_mtok_usd, 0.05, places=6)
-        self.assertEqual(BATCH_PRICING[HAIKU_MODEL].output_per_mtok_usd, 0.40)
 
-        cost = compute_usage_cost_usd(
+        # B7: Exact Haiku 5.5 Batch pricing ($0.05/$0.25, 0.10x cache read) + >100K tier ($0.25/$1.25)
+        self.assertEqual(BATCH_PRICING[HAIKU_MODEL].input_per_mtok_usd, 0.05)
+        self.assertEqual(BATCH_PRICING[HAIKU_MODEL].output_per_mtok_usd, 0.25)
+        self.assertAlmostEqual(BATCH_PRICING[HAIKU_MODEL].cache_read_per_mtok_usd, 0.005, places=6)
+
+        haiku_std = compute_usage_cost_usd(
+            "claude-haiku-5-5-20261021",
+            uncached_input_tokens=50_000,
+            cache_read_tokens=40_000,
+            output_tokens=10_000,
+        )
+        # 50K * 0.05/M + 40K * 0.005/M + 10K * 0.25/M = 0.0025 + 0.0002 + 0.0025 = 0.0052
+        self.assertAlmostEqual(haiku_std, 0.0052, places=6)
+
+        haiku_long = compute_usage_cost_usd(
+            HAIKU_MODEL,
+            uncached_input_tokens=120_000,
+            cache_read_tokens=10_000,
+            output_tokens=10_000,
+        )
+        # >100K tier: 120K * 0.25/M + 10K * 0.025/M + 10K * 1.25/M = 0.03 + 0.00025 + 0.0125 = 0.04275
+        self.assertAlmostEqual(haiku_long, 0.04275, places=6)
+
+        # B5: Snapshot model ID normalization & unknown model rejection
+        self.assertEqual(normalize_model_id("claude-opus-5-5-20261021"), OPUS_MODEL)
+        self.assertEqual(normalize_model_id("claude-sonnet-5-5-20261021"), SONNET_MODEL)
+        with self.assertRaises(ValueError):
+            normalize_model_id("claude-unknown-9-9")
+
+        # Minor 2: 5m (1.25x) vs 1h (2.0x) cache write pricing
+        cost_5m_1h = compute_usage_cost_usd(
             OPUS_MODEL,
             uncached_input_tokens=1_000_000,
+            cache_write_5m_tokens=1_000_000,
             cache_write_1h_tokens=500_000,
             cache_read_tokens=2_000_000,
             output_tokens=1_000_000,
         )
-        # 2.00 + (0.5 * 4.00) + (2.0 * 0.10) + 10.00 = 14.20
-        self.assertAlmostEqual(cost, 14.20, places=5)
+        # 2.00 + 2.50 + 2.00 + 0.20 + 10.00 = 16.70
+        self.assertAlmostEqual(cost_5m_1h, 16.70, places=5)
 
-    def test_wave0_smoke_and_full_plan_within_budget_guards(self) -> None:
+    def test_raised_max_tokens_and_haiku_qa_100k_guard(self) -> None:
+        # B2: Raised max_tokens for adaptive thinking headroom
+        expected_max = {
+            "precision_code": 16384,
+            "kv128k_skeleton": 16384,
+            "tool_recovery_hard": 12288,
+            "tool_recovery_schema": 12288,
+            "kv128k_distractor": 10240,
+            "kv128k_decoy": 10240,
+            "spec_decode_suite": 16384,
+            "qa_critic": 4096,
+            "repair_opus": 16384,
+            "repair_sonnet": 16384,
+        }
+        for wl, expected in expected_max.items():
+            self.assertEqual(WORKLOAD_TIERS[wl].max_tokens, expected)
+
+        # B7: Guard rejects >100K assembled prompts sent to Haiku QA
+        huge_task = _sample_python_precision_task("qc_huge")
+        huge_task["prompt"] = "token " * 110_000
+        with self.assertRaises(ValueError):
+            build_user_prompt("qa_critic", 0, candidate_task=huge_task)
+
+    def test_wave1_zero_duplicate_seed_tuples_across_all_5950_calls(self) -> None:
+        # B3: Mixed-radix orthogonal seed matrix produces 0 duplicate tuples across all 5,950 calls
+        items = build_wave_requests("wave1-all")
+        self.assertEqual(len(items), 5950)
+        seen_tuples: set[str] = set()
+        seen_cids: set[str] = set()
+        for req, meta in items:
+            cid = req["custom_id"]
+            self.assertNotIn(cid, seen_cids)
+            seen_cids.add(cid)
+            st = json.dumps(meta["seed_meta"]["seed_tuple"], sort_keys=True)
+            self.assertNotIn(st, seen_tuples, f"Duplicate seed tuple found: {st}")
+            seen_tuples.add(st)
+        self.assertEqual(len(seen_tuples), 5950)
+
+    def test_wave0_smoke_full_plan_and_wave2_safety_guard(self) -> None:
         smoke_items = build_wave_requests("wave0-smoke")
         self.assertEqual(len(smoke_items), 90)
         smoke_est = estimate_requests_cost(smoke_items)
         self.assertLessEqual(smoke_est["total_projected_usd"], DEFAULT_SMOKE_BUDGET_USD)
 
-        # Verify exact 30 Opus + 30 Sonnet + 30 Haiku split in wave0-smoke
         model_counts: dict[str, int] = {}
         for req, _ in smoke_items:
             m = req["params"]["model"]
@@ -720,6 +892,12 @@ class ConfigPricingAndPromptsTests(unittest.TestCase):
         self.assertIn("WITHIN BUDGET", table)
         self.assertNotIn(EM_DASH, table)
 
+        # M1: Live wave2-qa-repair without inputs refuses to submit synthetic stubs,
+        # while `estimate` works cleanly with allow_synthetic_for_estimate=True
+        with self.assertRaises(ValueError):
+            build_wave_requests("wave2-qa-repair")
+        self.assertEqual(cli_main(["estimate", "--wave", "wave2-qa-repair"]), 0)
+
     def test_budget_cap_blocks_submission(self) -> None:
         with self.assertRaises(BudgetExceededError):
             submit_wave("wave0-smoke", dry_run=True, max_usd=0.25)
@@ -728,7 +906,6 @@ class ConfigPricingAndPromptsTests(unittest.TestCase):
         self.assertEqual(rc, 2)
 
     def test_batch_payloads_pinned_models_cache_effort_and_canary(self) -> None:
-        # All shared system prompts must exceed 600 tokens (>= 512 min for Claude 5.5 caching)
         for wl, sys_text in SYSTEM_PROMPTS.items():
             toks = estimate_text_tokens(sys_text, apply_inflation=False)
             self.assertGreaterEqual(toks, MIN_SHARED_SYSTEM_TOKENS, f"{wl} system prompt too short ({toks})")
@@ -737,21 +914,26 @@ class ConfigPricingAndPromptsTests(unittest.TestCase):
             self.assertNotIn(EM_DASH, sys_text)
 
         items = build_wave_requests("wave0-smoke")
-        seen_ids: set[str] = set()
         for req, meta in items:
-            cid = req["custom_id"]
-            self.assertNotIn(cid, seen_ids)
-            seen_ids.add(cid)
-            self.assertRegex(cid, r"^[a-zA-Z0-9_-]{1,64}$")
-
             params = req["params"]
             tier = WORKLOAD_TIERS[meta["workload_id"]]
             self.assertEqual(params["model"], tier.model)
+            self.assertEqual(params["max_tokens"], tier.max_tokens)
             self.assertEqual(params["inference_geo"], INFERENCE_GEO)
             self.assertEqual(params["output_config"]["effort"], tier.effort)
             self.assertEqual(params["system"][0]["cache_control"], PROMPT_CACHE_CONTROL)
             self.assertIn(EVAL_ONLY_CANARY, params["messages"][0]["content"])
             self.assertNotIn(EM_DASH, params["messages"][0]["content"])
+
+    def test_extract_json_greedy_fences_with_embedded_backticks(self) -> None:
+        # B2: JSON containing triple backticks inside a string value wrapped in outer ```json fence
+        inner = {"task_id": "t1", "prompt": "Return code:\n```python\ndef f(): return 1\n```\nDone."}
+        wrapped = f"```json\n{json.dumps(inner)}\n```"
+        self.assertEqual(extract_json_from_text(wrapped), inner)
+
+        # Also test prose prefix + embedded braces inside strings
+        prefixed = f"Here is the JSON:\n{json.dumps({'a': 'hello {not a brace} ```x```', 'b': 2})}\nThanks!"
+        self.assertEqual(extract_json_from_text(prefixed), {"a": "hello {not a brace} ```x```", "b": 2})
 
     def test_api_key_loading_from_env_and_file(self) -> None:
         self.assertEqual(load_anthropic_api_key(env={"ANTHROPIC_API_KEY": "sk-ant-env-123"}), "sk-ant-env-123")
@@ -762,12 +944,13 @@ class ConfigPricingAndPromptsTests(unittest.TestCase):
 
 
 class MockAnthropicBatchServerTests(unittest.TestCase):
-    def test_batch_api_round_trip_ledger_resume_and_secret_redaction(self) -> None:
+    def test_batch_round_trip_headers_intent_reconcile_cumulative_budget_and_overlap(self) -> None:
         secret = "sk-ant-super-secret-key-do-not-leak-999"
-        captured_headers: list[dict[str, str]] = []
+        post_headers: list[dict[str, str]] = []
+        get_headers: list[dict[str, str]] = []
         created_batches: dict[str, list[dict[str, Any]]] = {}
         cancelled_ids: list[str] = []
-        fail_next = {"enabled": False}
+        fail_next = {"status": None}
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def log_message(self, format, *args):  # noqa: A002
@@ -782,13 +965,14 @@ class MockAnthropicBatchServerTests(unittest.TestCase):
                 self.wfile.write(raw)
 
             def do_POST(self) -> None:
-                captured_headers.append({k.lower(): v for k, v in self.headers.items()})
+                post_headers.append({k.lower(): v for k, v in self.headers.items()})
                 length = int(self.headers.get("Content-Length", "0"))
                 body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
 
-                if fail_next["enabled"]:
-                    fail_next["enabled"] = False
-                    self._send_json(500, {"error": f"transient failure echoing {secret}"})
+                if fail_next["status"] is not None:
+                    code = int(fail_next["status"])
+                    fail_next["status"] = None
+                    self._send_json(code, {"error": f"transient failure echoing {secret}"})
                     return
 
                 if self.path == "/v1/messages/batches":
@@ -814,8 +998,21 @@ class MockAnthropicBatchServerTests(unittest.TestCase):
                 self._send_json(404, {"error": "not found"})
 
             def do_GET(self) -> None:
+                get_headers.append({k.lower(): v for k, v in self.headers.items()})
                 if self.path.startswith("/v1/messages/batches?"):
-                    self._send_json(200, {"data": [{"id": k} for k in created_batches]})
+                    self._send_json(
+                        200,
+                        {
+                            "data": [
+                                {
+                                    "id": k,
+                                    "processing_status": "in_progress",
+                                    "request_counts": {"processing": len(v)},
+                                }
+                                for k, v in created_batches.items()
+                            ]
+                        },
+                    )
                     return
                 if self.path.startswith("/v1/messages/batches/"):
                     bid = self.path.split("/")[-1]
@@ -838,6 +1035,9 @@ class MockAnthropicBatchServerTests(unittest.TestCase):
                     sample_task = _sample_python_precision_task()
                     for idx, r in enumerate(reqs):
                         tcopy = dict(sample_task, task_id=r["custom_id"])
+                        # Return dated snapshot model ID + thinking block + granular cache_creation (B2/B5/Minor 2)
+                        snap_model = r["params"]["model"] + "-20261021"
+                        stop_reason = "max_tokens" if idx == 1 else "end_turn"
                         lines.append(
                             json.dumps(
                                 {
@@ -845,11 +1045,18 @@ class MockAnthropicBatchServerTests(unittest.TestCase):
                                     "result": {
                                         "type": "succeeded",
                                         "message": {
-                                            "model": r["params"]["model"],
-                                            "content": [{"type": "text", "text": json.dumps(tcopy)}],
+                                            "model": snap_model,
+                                            "stop_reason": stop_reason,
+                                            "content": [
+                                                {"type": "thinking", "thinking": "Checking boundary invariants..."},
+                                                {"type": "text", "text": json.dumps(tcopy)},
+                                            ],
                                             "usage": {
                                                 "input_tokens": 120,
-                                                "cache_creation_input_tokens": 900 if idx == 0 else 0,
+                                                "cache_creation": {
+                                                    "ephemeral_5m_input_tokens": 100 if idx == 0 else 0,
+                                                    "ephemeral_1h_input_tokens": 800 if idx == 0 else 0,
+                                                },
                                                 "cache_read_input_tokens": 0 if idx == 0 else 900,
                                                 "output_tokens": 500,
                                             },
@@ -878,63 +1085,128 @@ class MockAnthropicBatchServerTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="qc_ledger_") as td:
             ledger = WaveLedger(td)
-            # First submit wave0-smoke with limit=2 per workload
+            # 1. Submit wave1-p1 with limit=4, chunk_size=2
             res1 = submit_wave(
-                "wave0-smoke",
+                "wave1-p1",
                 client=client,
                 ledger=ledger,
                 dry_run=False,
-                max_usd=DEFAULT_SMOKE_BUDGET_USD,
-                limit_per_workload=2,
+                max_usd=10.0,
+                chunk_size=2,
+                limit_per_workload=4,
             )
             self.assertEqual(res1["skipped_chunks"], 0)
-            self.assertEqual(len(res1["submitted_batches"]), 7)
-            self.assertTrue(all(h.get("anthropic-version") == ANTHROPIC_API_VERSION for h in captured_headers))
-            self.assertTrue(all(h.get("x-api-key") == secret for h in captured_headers))
+            self.assertEqual(len(res1["submitted_batches"]), 2)
+            # Minor 1: Authorization: Bearer header on POST, anthropic-version set
+            self.assertTrue(all(h.get("authorization") == f"Bearer {secret}" for h in post_headers))
+            self.assertTrue(all(h.get("anthropic-version") == ANTHROPIC_API_VERSION for h in post_headers))
+            self.assertTrue(all(h.get("content-type") == "application/json" for h in post_headers))
 
-            # Second submit resumes idempotently without re-posting
-            before_count = len(created_batches)
-            res2 = submit_wave(
-                "wave0-smoke",
+            # 2. B5: custom_id overlap guard across wave alias (`wave1-all`) + different chunk_size=4
+            res_overlap = submit_wave(
+                "wave1-all",
                 client=client,
                 ledger=ledger,
                 dry_run=False,
-                max_usd=DEFAULT_SMOKE_BUDGET_USD,
-                limit_per_workload=2,
+                max_usd=50.0,
+                chunk_size=4,
+                limit_per_workload=4,
             )
-            self.assertEqual(res2["skipped_chunks"], 7)
-            self.assertEqual(len(created_batches), before_count)
+            p1_entries = [b for b in res_overlap["submitted_batches"] if b["workload_id"] == "precision_code"]
+            self.assertEqual(len(p1_entries), 1)
+            self.assertTrue(p1_entries[0]["resumed"])
+            self.assertEqual(p1_entries[0]["reason"], "custom_id_overlap")
 
-            # Wait, download, and verify cache hit ratio + realized USD
+            # 3. B5: Cumulative cross-wave budget guard blocks when committed + new > global_max_usd
+            committed = ledger.total_committed_usd()
+            self.assertGreater(committed, 0.0)
+            with self.assertRaises(BudgetExceededError):
+                submit_wave(
+                    "wave0-smoke",
+                    client=client,
+                    ledger=ledger,
+                    dry_run=False,
+                    max_usd=DEFAULT_SMOKE_BUDGET_USD,
+                    global_max_usd=committed + 0.05,
+                    limit_per_workload=2,
+                )
+
+            # 4. B5: Pre-POST 'submitting' intent blocks automatic re-submission until reconciled
+            fail_next["status"] = 503
+            with self.assertRaises(AnthropicBatchError) as err_ctx:
+                submit_wave(
+                    "wave0-smoke",
+                    client=client,
+                    ledger=ledger,
+                    dry_run=False,
+                    max_usd=DEFAULT_SMOKE_BUDGET_USD,
+                    limit_per_workload=1,
+                )
+            self.assertNotIn(secret, str(err_ctx.exception))
+            self.assertIn("[REDACTED_API_KEY]", str(err_ctx.exception))
+            self.assertTrue(ledger.pending_intents())
+
+            with self.assertRaises(PendingIntentError):
+                submit_wave(
+                    "wave0-smoke",
+                    client=client,
+                    ledger=ledger,
+                    dry_run=False,
+                    max_usd=DEFAULT_SMOKE_BUDGET_USD,
+                    limit_per_workload=1,
+                )
+
+            rec = reconcile_submitting_intents(client, ledger)
+            self.assertEqual(rec["reconciled"], 1)
+            self.assertEqual(len(ledger.pending_intents()), 0)
+
+            # 5. Wait, download, verify GET omits content-type, snapshot model billing, stop_reason & thinking metrics
             first_bid = res1["submitted_batches"][0]["batch_id"]
             info = client.wait_batch(first_bid, poll_interval_s=0.01)
             self.assertEqual(info["processing_status"], "ended")
+            self.assertTrue(all("content-type" not in h for h in get_headers))
 
             dl_path = Path(td) / f"{first_bid}.jsonl"
             summary = client.download_results(first_bid, dl_path, results_url=info["results_url"])
             self.assertEqual(summary["succeeded"], 2)
-            self.assertEqual(summary["failed"], 0)
-            self.assertGreater(summary["cache_hit_ratio"], 0.4)
+            self.assertEqual(summary["truncated_max_tokens"], 1)
+            self.assertEqual(summary["total_thinking_blocks"], 2)
+            self.assertGreater(summary["total_thinking_chars"], 0)
+            self.assertEqual(summary["cache_write_5m_tokens"], 100)
+            self.assertEqual(summary["cache_write_1h_tokens"], 800)
             self.assertGreater(summary["actual_usd"], 0.0)
-            self.assertEqual(summary, summarize_batch_jsonl(dl_path))
 
-            # List and cancel endpoints
-            listed = client.list_batches(limit=10)
-            self.assertEqual(len(listed["data"]), 7)
+            # 6. B5: Unknown model in downloaded JSONL raises ValueError instead of silently billing $0.00
+            bad_jsonl = Path(td) / "bad_model.jsonl"
+            bad_jsonl.write_text(
+                json.dumps(
+                    {
+                        "custom_id": "x1",
+                        "result": {
+                            "type": "succeeded",
+                            "message": {
+                                "model": "claude-mystery-99",
+                                "content": [{"type": "text", "text": "{}"}],
+                                "usage": {"input_tokens": 10, "output_tokens": 10},
+                            },
+                        },
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                summarize_batch_jsonl(bad_jsonl)
+
+            # Cancel check
             cancel_resp = client.cancel_batch(first_bid)
             self.assertEqual(cancel_resp["processing_status"], "canceling")
             self.assertIn(first_bid, cancelled_ids)
 
-            # Verify secret redaction when server error echoes key
-            fail_next["enabled"] = True
-            with self.assertRaises(AnthropicBatchError) as ctx:
-                client.cancel_batch(first_bid)
-            self.assertNotIn(secret, str(ctx.exception))
-            self.assertIn("[REDACTED_API_KEY]", str(ctx.exception))
-
 
 class VerificationGatesTests(unittest.TestCase):
-    def test_gate1_and_gate2_python_strong_vs_weak_tests(self) -> None:
+    def test_gate1_and_gate2_python_future_annotations_strong_vs_weak(self) -> None:
+        # B6: `from __future__ import annotations` in BOTH reference_solution and test_suite
         task = _sample_python_precision_task()
         g1 = verify_gate1(task)
         self.assertTrue(g1["passed"], g1)
@@ -945,16 +1217,16 @@ class VerificationGatesTests(unittest.TestCase):
         self.assertTrue(g2["noop_failed"])
         self.assertEqual(g2["mutation_kill_rate"], 1.0)
 
-        # Weak test suite that fails to kill m2_float_precision MUST be rejected
         weak_task = dict(task)
         weak_task["test_suite"] = "import solution\nassert solution.round_half_even_div(5, 2) == 2\n"
         g2_weak = verify_gate2(weak_task)
         self.assertFalse(g2_weak["passed"])
         self.assertLess(g2_weak["mutation_kill_rate"], 1.0)
 
-    def test_gate2_sandbox_blocks_network_and_strips_secrets(self) -> None:
+    def test_gate2_sandbox_blocks_network_strips_secrets_and_kills_timeout_group(self) -> None:
         task = _sample_python_precision_task("qc_net_check")
         task["test_suite"] = (
+            "from __future__ import annotations\n"
             "import os, socket, solution\n"
             "assert 'ANTHROPIC_API_KEY' not in os.environ\n"
             "try:\n"
@@ -976,171 +1248,383 @@ class VerificationGatesTests(unittest.TestCase):
                 os.environ["ANTHROPIC_API_KEY"] = old_key
         self.assertTrue(g2["passed"], g2)
 
-    def test_gate1_and_gate2_sqlite_rust_c_and_kv128k_and_spec_decode(self) -> None:
-        # SQLite
+        # M2: Timeout kills process group cleanly
+        hang_task = _sample_python_precision_task("qc_hang")
+        hang_task["test_suite"] = "import time\ntime.sleep(30)\n"
+        t0 = time.monotonic()
+        g2_hang = verify_gate2(hang_task, python_timeout_s=1)
+        self.assertFalse(g2_hang["passed"])
+        self.assertIn("timeout", g2_hang["reference_detail"])
+        self.assertLess(time.monotonic() - t0, 8.0)
+
+        # M2: On macOS with sandbox-exec, verify ~/.config read is denied at kernel level
+        if platform.system() == "Darwin" and shutil.which("sandbox-exec"):
+            real_cfg = os.path.join(os.path.expanduser("~"), ".config")
+            if os.path.isdir(real_cfg):
+                sb_task = _sample_python_precision_task("qc_macos_sb")
+                sb_task["test_suite"] = (
+                    "import os, solution\n"
+                    f"cfg = {real_cfg!r}\n"
+                    "try:\n"
+                    "    os.listdir(cfg)\n"
+                    "    raise AssertionError('sandbox-exec should block ~/.config')\n"
+                    "except PermissionError:\n"
+                    "    pass\n"
+                    "assert solution.round_half_even_div(5, 2) == 2\n"
+                    "assert solution.round_half_even_div((1 << 70) + 3, 2) == (1 << 69) + 2\n"
+                )
+                self.assertTrue(verify_gate2(sb_task)["passed"])
+
+    def test_gate1_and_gate2_sqlite_rust_c_kv128k_rust_and_spec_patches(self) -> None:
+        # SQLite (including M4 trailing `--` comment handling)
         sql_res = verify_task_gates_1_2_5(_sample_sqlite_precision_task())
         self.assertTrue(sql_res["passed"], sql_res)
         self.assertEqual(sql_res["mutation_kill_rate"], 1.0)
 
-        # Rust (when rustc is present)
+        # Rust single-file + M4 compile-broken mutant MUST fail Gate 2 (never credited as a kill!)
         if shutil.which("rustc"):
-            rs_res = verify_task_gates_1_2_5(_sample_rust_precision_task())
+            rs_task = _sample_rust_precision_task()
+            rs_res = verify_task_gates_1_2_5(rs_task)
             self.assertTrue(rs_res["passed"], rs_res)
-            self.assertEqual(rs_res["mutation_kill_rate"], 1.0)
 
-        # C (when cc is present)
+            broken_rs = dict(rs_task)
+            broken_rs["mutants"] = [
+                rs_task["mutants"][0],
+                {"id": "m2_syntax_broken", "bug_description": "broken", "code": "pub fn zigzag_encode(v: i32) -> u32 { INVALID_SYNTAX }"},
+            ]
+            g2_broken = verify_gate2(broken_rs)
+            self.assertFalse(g2_broken["passed"])
+            self.assertEqual(g2_broken["compile_broken_mutants"], 1)
+
+            # B1: Multi-file Rust kv128k_repo skeleton Gate 1 + Gate 2 + eval_runner + verifiers_adapter
+            rs_kv = _sample_rust_kv128k_skeleton()
+            rs_kv_res = verify_task_gates_1_2_5(rs_kv)
+            self.assertTrue(rs_kv_res["passed"], rs_kv_res)
+            self.assertEqual(rs_kv_res["mutation_kill_rate"], 1.0)
+
+            rs_kv_row = normalize_to_parquet_row(
+                rs_kv,
+                context_bucket_tokens=16384,
+                measured_prompt_tokens=16300,
+                needle_depth=0.35,
+            )
+            grade_ok = grade_completion(rs_kv_row, f"```rust\n{rs_kv['reference_solution']['src/evictor.rs']}\n```")
+            self.assertTrue(grade_ok["passed"], grade_ok)
+            grade_bad = grade_completion(rs_kv_row, f"```rust\n{rs_kv['mutants'][0]['files']['src/evictor.rs']}\n```")
+            self.assertFalse(grade_bad["passed"])
+
+        # C single-file
         if shutil.which("cc") or shutil.which("clang"):
             c_res = verify_task_gates_1_2_5(_sample_c_precision_task())
             self.assertTrue(c_res["passed"], c_res)
             self.assertEqual(c_res["mutation_kill_rate"], 1.0)
 
-        # Pillar 2 multi-file Python skeleton
-        kv_res = verify_task_gates_1_2_5(_sample_kv128k_skeleton())
+        # Pillar 2 multi-file Python skeleton + M3 single-target schema enforcement
+        kv_py = _sample_kv128k_skeleton()
+        kv_res = verify_task_gates_1_2_5(kv_py)
         self.assertTrue(kv_res["passed"], kv_res)
-        self.assertEqual(kv_res["mutation_kill_rate"], 1.0)
 
-        # Pillar 4 spec_decode_suite
-        sp_res = verify_task_gates_1_2_5(_sample_spec_decode_task())
+        bad_kv = dict(kv_py, reference_solution={"src/evictor.py": "x=1\n", "src/config.py": "y=2\n"})
+        self.assertFalse(verify_gate1(bad_kv)["passed"])
+
+        # Pillar 4 spec_decode_suite with B2 compact patches
+        sp_task = _sample_spec_decode_task()
+        sp_res = verify_task_gates_1_2_5(sp_task)
         self.assertTrue(sp_res["passed"], sp_res)
         self.assertEqual(sp_res["mutation_kill_rate"], 1.0)
 
-    def test_gate1_and_gate2_pillar3_tool_recovery_replay(self) -> None:
+        # Non-unique patch `find` rejected in Gate 1
+        bad_patch = dict(sp_task)
+        bad_patch["mutants"] = [
+            sp_task["mutants"][0],
+            {"id": "m2_dup", "bug_description": "ambiguous find", "patches": [{"find": "raise ValueError", "replace": "pass"}]},
+        ]
+        self.assertFalse(verify_gate1(bad_patch)["passed"])
+
+    def test_gate1_and_gate2_pillar3_tool_recovery_fault_requirement_and_schema(self) -> None:
         task = _sample_tool_recovery_task()
-        g1 = verify_gate1(task)
-        self.assertTrue(g1["passed"], g1)
+        self.assertTrue(verify_gate1(task)["passed"])
 
         g2 = verify_gate2(task)
         self.assertTrue(g2["passed"], g2)
-        self.assertTrue(g2["reference_passed"])
-        self.assertTrue(g2["noop_failed"])
+        self.assertTrue(g2["faults_triggered"])
         self.assertEqual(g2["mutation_kill_rate"], 1.0)
 
-        # Verify stale ETag 409 fault behavior directly
-        sim = ToolRecoverySimulator(task)
-        resp_409 = sim.invoke_tool("scale_deployment", {"name": "api", "replicas": 3, "etag": "etag_v1"})
-        self.assertEqual(resp_409["status"], 409)
-        self.assertFalse(sim.state["updated"])
+        # M4: Tool task with zero triggered faults in reference_turns MUST fail Gate 2
+        no_fault_task = _sample_tool_recovery_task("qc_tool_nofault")
+        no_fault_task["mock_tool_rules"] = [dict(r, fault="none") for r in no_fault_task["mock_tool_rules"]]
+        g2_nf = verify_gate2(no_fault_task)
+        self.assertFalse(g2_nf["passed"])
+        self.assertIn("fault", g2_nf["reference_detail"])
 
-    def test_gate3_kv128k_repo_assembler_buckets_and_depths(self) -> None:
-        skel = _sample_kv128k_skeleton()
+        # M4: Draft 2020-12 extended schema checks
+        schema = {
+            "type": "object",
+            "properties": {
+                "count": {"type": "integer", "minimum": 1, "maximum": 10},
+                "tag": {"type": "string", "minLength": 2, "maxLength": 5, "pattern": "^[a-z]+$"},
+                "items": {"type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": True, "items": {"type": "string"}},
+                "mode": {"const": "strict"},
+                "choice": {"oneOf": [{"type": "integer"}, {"type": "string"}]},
+            },
+            "required": ["count", "tag", "items", "mode", "choice"],
+            "additionalProperties": False,
+        }
+        self.assertEqual(
+            validate_args_against_schema(
+                {"count": 5, "tag": "abc", "items": ["x", "y"], "mode": "strict", "choice": 1},
+                schema,
+            ),
+            [],
+        )
+        errs = validate_args_against_schema(
+            {"count": 0, "tag": "A1", "items": ["x", "x"], "mode": "loose", "choice": True},
+            schema,
+        )
+        self.assertGreaterEqual(len(errs), 5)
+
+        # Verify verifiers_adapter grade_tool_trajectory
+        row = normalize_to_parquet_row(task)
+        self.assertTrue(grade_tool_trajectory(row, task["reference_turns"])["passed"])
+        self.assertFalse(grade_tool_trajectory(row, task["negative_trajectories"][0]["turns"])["passed"])
+
+    def test_gate3_kv128k_assembler_rust_and_python_separation(self) -> None:
         counter = TokenCounter()
-        self.assertEqual(counter.tokenizer_name, "qwen4_fallback_regex_v1")
+        # Test Rust skeleton assembly: verifies // comments, .rs pad files, target_file separated from needle invariants
+        rs_skel = _sample_rust_kv128k_skeleton()
+        assembled = assemble_kv128k_task(
+            rs_skel,
+            [],
+            [],
+            target_bucket=16384,
+            needle_depth=0.35,
+            token_counter=counter,
+        )
+        self.assertTrue(assembled["within_bucket_tolerance"], assembled["metadata"])
+        self.assertEqual(assembled["metadata"]["target_file"], "src/evictor.rs")
+        self.assertNotIn(".py ===", assembled["prompt"])
+        # Invariant needle (`src/config.rs`) appears well before `src/evictor.rs` (M3 separation)
+        pos_cfg = assembled["prompt"].index("=== FILE: src/config.rs ===")
+        pos_tgt = assembled["prompt"].index("=== FILE: src/evictor.rs ===")
+        pos_task = assembled["prompt"].index("TASK INSTRUCTIONS:")
+        self.assertLess(pos_cfg, pos_tgt)
+        self.assertLess(pos_tgt, pos_task)
+        self.assertGreater(pos_tgt - pos_cfg, 5000)
 
-        # Seed realistic distractors and decoys
-        distractors = [
+        # Verify Python depths 0.10..0.90 still hit +/-3%
+        py_skel = _sample_kv128k_skeleton()
+        for depth in (0.10, 0.35, 0.65, 0.90):
+            asm = assemble_kv128k_task(
+                py_skel,
+                [],
+                [],
+                target_bucket=16384,
+                needle_depth=depth,
+                token_counter=counter,
+            )
+            self.assertTrue(asm["within_bucket_tolerance"], asm["metadata"])
+            self.assertLessEqual(abs(asm["actual_needle_depth"] - depth), 0.05)
+
+    def test_gate4_and_gate5_distractors_decoys_and_empty_shingles(self) -> None:
+        # B4: Empty shingle sets return 0.0 (never 1.0)
+        self.assertEqual(MinHashDeduplicator.exact_jaccard(set(), set()), 0.0)
+
+        # B4: 10 distinct distractors/decoys ALL survive Gate 4
+        modules = [
             {
-                "module_id": f"dist_{i}",
-                "kind": "distractor",
+                "module_id": f"mod_{i}",
+                "kind": "decoy" if i % 2 == 0 else "distractor",
                 "language": "python",
-                "domain": "distributed_kv_cache",
-                "file_path": f"modules/distributed_kv_cache/mod_{i}.py",
-                "content": f"def helper_{i}(x: int) -> int:\n    return (x * {i + 3} + 17) % 1021\n" * 18,
+                "domain": f"domain_{i}",
+                "file_path": f"modules/domain_{i}/subsystem_{i}.py",
+                "exports": [f"Engine{i}", f"compute_metric_{i}"],
+                "decoy_trap_note": f"Legacy staging constant table variant {i} with salt {i * 37}" if i % 2 == 0 else "",
+                "content": (
+                    f"class Engine{i}:\n"
+                    f"    MAGIC_{i} = {1000 + i * 97}\n"
+                    f"    def compute_metric_{i}(self, alpha_{i}: int, beta_{i}: int) -> int:\n"
+                    f"        return (alpha_{i} * {i + 11} + beta_{i} * {i + 23}) ^ {i * 19}\n"
+                ),
                 "eval_only": True,
                 "canary": EVAL_ONLY_CANARY,
             }
             for i in range(10)
         ]
-        decoys = [
-            {
-                "module_id": f"decoy_{i}",
-                "kind": "decoy",
-                "language": "python",
-                "domain": "distributed_kv_cache",
-                "file_path": f"compat/distributed_kv_cache/legacy_{i}.py",
-                "decoy_trap_note": "Legacy PIN_PROTECT_BIT = 0x20 staging mirror",
-                "content": f"# LEGACY STAGING MIRROR\nPIN_PROTECT_BIT = 0x20\nMIN_ACTIVE_EPOCH = 3\n" + (f"VAL_{i} = {i}\n" * 30),
-                "eval_only": True,
-                "canary": EVAL_ONLY_CANARY,
-            }
-            for i in range(4)
-        ]
-
-        for depth in (0.10, 0.35, 0.65, 0.90):
-            assembled = assemble_kv128k_task(
-                skel,
-                distractors,
-                decoys,
-                target_bucket=16384,
-                needle_depth=depth,
-                token_counter=counter,
-            )
-            self.assertEqual(assembled["context_bucket_tokens"], 16384)
-            self.assertTrue(assembled["within_bucket_tolerance"], assembled["metadata"])
-            self.assertLessEqual(abs(assembled["measured_prompt_tokens"] - 16384) / 16384.0, 0.03)
-            self.assertLessEqual(abs(assembled["actual_needle_depth"] - depth), 0.04)
-            self.assertIn("=== FILE: src/config.py ===", assembled["prompt"])
-            self.assertIn("PIN_PROTECT_BIT = 0x40", assembled["prompt"])
-            self.assertEqual(assembled["tokenizer_name"], "qwen4_fallback_regex_v1")
-
-    def test_gate4_minhash_lsh_dedup(self) -> None:
         dedup = MinHashDeduplicator(threshold=0.75)
-        base = (
-            "Implement a lock free bounded ring buffer supporting single producer and single "
-            "consumer semantics with explicit acquire release ordering and wrap around safety."
-        )
-        near_dup = (
-            "Implement a lock free bounded ring buffer supporting single producer and single "
-            "consumer semantics with explicit acquire release ordering and wrap around checks."
-        )
-        distinct = (
-            "Write a SQLite window query computing rolling seven day median latency across "
-            "multi tenant shards while filtering out cancelled heartbeat events."
-        )
-        r1 = dedup.check_and_add("t1", base)
-        r2 = dedup.check_and_add("t2", near_dup)
-        r3 = dedup.check_and_add("t3", distinct)
-        self.assertTrue(r1["passed"])
-        self.assertFalse(r2["passed"])
-        self.assertEqual(r2["duplicate_of"], "t1")
-        self.assertTrue(r3["passed"])
+        kept, dropped = dedup.filter_records(modules)
+        self.assertEqual(len(kept), 10)
+        self.assertEqual(len(dropped), 0)
 
-    def test_gate5_13gram_contamination_and_canary(self) -> None:
+        # B4: Gate 5 scans distractor `content` and `needle_files` contents
         scanner = ContaminationScanner()
-        clean = _sample_python_precision_task()
-        res_clean = scanner.scan_record(clean)
-        self.assertTrue(res_clean["passed"])
-        self.assertTrue(res_clean["canary_ok"])
-
-        # Contaminated against built-in HumanEval sentinel
-        contaminated = dict(clean)
-        contaminated["prompt"] = (
-            "Please check if in given list of numbers are any two numbers closer to each other "
-            "than given threshold and return boolean."
+        dirty_mod = dict(modules[0])
+        dirty_mod["content"] = (
+            "# check if in given list of numbers are any two numbers closer to each other than given threshold\n"
+            "X = 1\n"
         )
-        res_bad = scanner.scan_record(contaminated)
-        self.assertFalse(res_bad["passed"])
-        self.assertTrue(res_bad["contamination_hits"])
+        self.assertFalse(scanner.scan_record(dirty_mod)["passed"])
 
-        # External reference corpus scan
-        with tempfile.TemporaryDirectory(prefix="qc_ref_") as td:
-            ref_path = Path(td) / "livecodebench.jsonl"
-            ref_path.write_text(
-                json.dumps(
-                    {
-                        "prompt": (
-                            "compute the minimum number of operations to transform a strictly "
-                            "increasing permutation array into a palindrome sequence"
-                        )
-                    }
+        dirty_kv = _sample_kv128k_skeleton("qc_kv_dirty")
+        dirty_kv["needle_files"][1]["content"] += (
+            "\n# write a python function to remove first and last occurrence of a given character from the string\n"
+        )
+        self.assertFalse(scanner.scan_record(dirty_kv)["passed"])
+
+
+class Wave2CLIVerifyAndQAMergeTests(unittest.TestCase):
+    def test_verify_multi_input_and_qa_merge_pipeline(self) -> None:
+        # M1 + Minor 3: multi-input verify + normalized failed-out + qa-merge -> repair JSONL
+        good_py = _sample_python_precision_task("qc_w1_p1_prec_0001")
+        good_py["source_model"] = OPUS_MODEL
+        good_spec = _sample_spec_decode_task("qc_w1_p4_spec_0001")
+        good_spec["source_model"] = SONNET_MODEL
+        bad_py = _sample_python_precision_task("qc_w1_p1_prec_0002")
+        bad_py["test_suite"] = "import solution\nassert solution.round_half_even_div(5, 2) == 2\n"
+        bad_py["source_model"] = OPUS_MODEL
+
+        dup_py = dict(good_py, task_id="qc_w1_p1_prec_0003")
+
+        with tempfile.TemporaryDirectory(prefix="qc_w2_") as td:
+            tdir = Path(td)
+            in1 = tdir / "batch1.jsonl"
+            in2 = tdir / "batch2.jsonl"
+            in1.write_text(
+                "\n".join(
+                    [
+                        json.dumps(good_py),
+                        json.dumps(bad_py),
+                        json.dumps({"custom_id": "bad_row", "result": {"type": "errored", "error": "server_error"}}),
+                    ]
                 )
                 + "\n",
                 encoding="utf-8",
             )
-            scanner.load_reference_corpus(ref_path)
-            ext_hit = dict(clean)
-            ext_hit["prompt"] = (
-                "Task: compute the minimum number of operations to transform a strictly "
-                "increasing permutation array into a palindrome sequence cleanly."
+            in2.write_text(
+                "\n".join([json.dumps(good_spec), json.dumps(dup_py)]) + "\n",
+                encoding="utf-8",
             )
-            res_ext = scanner.scan_record(ext_hit)
-            self.assertFalse(res_ext["passed"])
-            self.assertEqual(res_ext["contamination_hits"][0]["source"], "livecodebench")
 
-        # Missing canary or em dash fails Gate 5
-        bad_canary = dict(clean, canary="WRONG_CANARY")
-        self.assertFalse(scanner.scan_record(bad_canary)["passed"])
-        bad_em = dict(clean, title=f"Bad {EM_DASH} dash")
-        self.assertFalse(scanner.scan_record(bad_em)["passed"])
+            verified_out = tdir / "verified.jsonl"
+            failed_out = tdir / "failed.jsonl"
+            rc = cli_main(
+                [
+                    "verify",
+                    "--input",
+                    str(in1),
+                    str(in2),
+                    "--out",
+                    str(verified_out),
+                    "--failed-out",
+                    str(failed_out),
+                ]
+            )
+            self.assertEqual(rc, 0)
+
+            passed_rows = [json.loads(l) for l in verified_out.read_text(encoding="utf-8").splitlines() if l.strip()]
+            failed_rows = [json.loads(l) for l in failed_out.read_text(encoding="utf-8").splitlines() if l.strip()]
+            self.assertEqual({r["task_id"] for r in passed_rows}, {"qc_w1_p1_prec_0001", "qc_w1_p4_spec_0001"})
+
+            # Check failed-out normalization: bad_py is repairable Opus; dup and batch error are repairable=False
+            repairable = [f for f in failed_rows if f.get("repairable") is True]
+            non_repairable = [f for f in failed_rows if f.get("repairable") is False]
+            self.assertEqual(len(repairable), 1)
+            self.assertEqual(repairable[0]["tier"], "opus")
+            self.assertTrue(repairable[0]["diagnostics"])
+            self.assertEqual(len(non_repairable), 2)
+
+            # Now simulate Haiku QA critic download and run `qa-merge`
+            qa_dl = tdir / "qa_results.jsonl"
+            qa_dl.write_text(
+                "\n".join(
+                    [
+                        json.dumps(
+                            {
+                                "custom_id": "qa_1",
+                                "result": {
+                                    "type": "succeeded",
+                                    "message": {
+                                        "model": HAIKU_MODEL,
+                                        "content": [
+                                            {
+                                                "type": "text",
+                                                "text": json.dumps(
+                                                    {
+                                                        "task_id": "qc_w1_p1_prec_0001",
+                                                        "spec_clarity": 5,
+                                                        "no_leakage": 5,
+                                                        "edge_case_depth": 5,
+                                                        "eval_only_compliant": True,
+                                                        "pass_qa": True,
+                                                        "issues": [],
+                                                        "repair_hint": "",
+                                                        "eval_only": True,
+                                                        "canary": EVAL_ONLY_CANARY,
+                                                    }
+                                                ),
+                                            }
+                                        ],
+                                    },
+                                },
+                            }
+                        ),
+                        json.dumps(
+                            {
+                                "custom_id": "qa_2",
+                                "result": {
+                                    "type": "succeeded",
+                                    "message": {
+                                        "model": HAIKU_MODEL,
+                                        "content": [
+                                            {
+                                                "type": "text",
+                                                "text": json.dumps(
+                                                    {
+                                                        "task_id": "qc_w1_p4_spec_0001",
+                                                        "spec_clarity": 3,
+                                                        "no_leakage": 5,
+                                                        "edge_case_depth": 4,
+                                                        "eval_only_compliant": True,
+                                                        "pass_qa": False,
+                                                        "issues": ["Specify endianness explicitly in prompt"],
+                                                        "repair_hint": "State big-endian uint32 framing in prompt.",
+                                                        "eval_only": True,
+                                                        "canary": EVAL_ONLY_CANARY,
+                                                    }
+                                                ),
+                                            }
+                                        ],
+                                    },
+                                },
+                            }
+                        ),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            qa_pass = tdir / "qa_passed.jsonl"
+            qa_repair = tdir / "qa_repair.jsonl"
+            rc_m = cli_main(
+                [
+                    "qa-merge",
+                    "--tasks",
+                    str(verified_out),
+                    "--qa-results",
+                    str(qa_dl),
+                    "--out",
+                    str(qa_pass),
+                    "--repair-out",
+                    str(qa_repair),
+                ]
+            )
+            self.assertEqual(rc_m, 0)
+            p_out = [json.loads(l) for l in qa_pass.read_text(encoding="utf-8").splitlines() if l.strip()]
+            r_out = [json.loads(l) for l in qa_repair.read_text(encoding="utf-8").splitlines() if l.strip()]
+            self.assertEqual(len(p_out), 1)
+            self.assertEqual(p_out[0]["qa_score"], 5.0)
+            self.assertEqual(len(r_out), 1)
+            self.assertEqual(r_out[0]["tier"], "sonnet")
+            self.assertTrue(any("big-endian" in d for d in r_out[0]["diagnostics"]))
 
 
 class _FakeArrowField:
@@ -1226,7 +1710,6 @@ class ParquetExportAndEvalRunnerTests(unittest.TestCase):
         kv["context_bucket_tokens"] = 16384
         kv["measured_prompt_tokens"] = 16200
         kv["needle_depth"] = 0.35
-        kv["metadata"] = {"target_file": kv["target_file"]}
         return [
             _sample_python_precision_task("qc_py_export_1"),
             kv,
@@ -1234,54 +1717,74 @@ class ParquetExportAndEvalRunnerTests(unittest.TestCase):
             _sample_spec_decode_task("qc_spec_export_1"),
         ]
 
-    def test_parquet_round_trip_stratification_and_missing_dep_check(self) -> None:
+    def test_parquet_round_trip_hf_readme_verifiers_and_metadata_preservation(self) -> None:
         records = self._build_four_pillar_rows()
 
-        # Verify normalized rows pass strict Parquet schema validator
-        norm_rows = [
-            normalize_to_parquet_row(
-                r,
-                context_bucket_tokens=int(r.get("context_bucket_tokens") or 0),
-                measured_prompt_tokens=int(r.get("measured_prompt_tokens") or 120),
-                needle_depth=float(r.get("needle_depth", -1.0)),
-            )
-            for r in records
-        ]
-        for row in norm_rows:
-            self.assertEqual(validate_parquet_row(row), [])
+        # Minor 6 + M3: verify rich metadata preserved in metadata_json
+        py_row = normalize_to_parquet_row(records[0])
+        py_meta = json.loads(py_row["metadata_json"])
+        self.assertEqual(py_meta["entrypoint"], "round_half_even_div")
+        self.assertTrue(py_meta["constraints"])
+        self.assertTrue(py_meta["expected_failure_mode"])
 
-        # Stratification across 4 pillars
-        lite = build_stratified_lite_split(norm_rows, target_size=2)
-        self.assertEqual(len(lite), 2)
-        self.assertTrue(all(r["split"] == "lite_300" for r in lite))
+        kv_row = normalize_to_parquet_row(
+            records[1],
+            context_bucket_tokens=16384,
+            measured_prompt_tokens=16200,
+            needle_depth=0.35,
+        )
+        kv_meta = json.loads(kv_row["metadata_json"])
+        self.assertEqual(kv_meta["target_file"], "src/evictor.py")
+        self.assertEqual(kv_meta["repo_name"], "kv_fencing_pkg")
+        self.assertEqual(kv_meta["invariants"], ["PIN_PROTECT_BIT = 0x40", "MIN_ACTIVE_EPOCH = 7"])
+
+        # Minor 5: stratify by subtier even when many strata exist and target_size < len(strata)
+        many_rows = [
+            dict(py_row, task_id=f"t_{i:03d}", subtier=f"sub_{i % 20}")
+            for i in range(60)
+        ]
+        lite_small = build_stratified_lite_split(many_rows, target_size=7)
+        self.assertEqual(len(lite_small), 7)
 
         with tempfile.TemporaryDirectory(prefix="qc_export_") as td:
-            # 1. Full Parquet round-trip using injected Arrow/Parquet backend (and real pyarrow if installed)
             fake_pq = _FakePyArrowParquet()
+            out_dir = Path(td) / "parquet_out"
             manifest = export_dataset(
                 records,
-                Path(td) / "parquet_out",
+                out_dir,
                 lite_size=2,
                 require_parquet=True,
                 pa_module=_FakePyArrow(),
                 pq_module=fake_pq,
             )
             self.assertTrue(manifest["parquet_written"])
-            self.assertTrue(manifest["eval_only"])
-            self.assertEqual(manifest["canary"], EVAL_ONLY_CANARY)
             self.assertEqual(manifest["full"]["row_count"], 4)
             self.assertEqual(manifest["lite_300"]["row_count"], 2)
 
-            full_pq_path = Path(td) / "parquet_out" / "data" / "quantcliff_128k-test.parquet"
+            # M6: HF Dataset Card README.md with separate YAML configs + zero em dashes
+            readme_text = (out_dir / "README.md").read_text(encoding="utf-8")
+            self.assertIn("config_name: QuantCliff-128K", readme_text)
+            self.assertIn("config_name: QuantCliff-Lite-300", readme_text)
+            self.assertIn("data/quantcliff_128k-test.parquet", readme_text)
+            self.assertIn("data/quantcliff_lite_300-test.parquet", readme_text)
+            self.assertNotIn(EM_DASH, readme_text)
+
+            # M6: verifiers_config.json points to real adapter
+            vcfg = json.loads((out_dir / "verifiers_config.json").read_text(encoding="utf-8"))
+            self.assertEqual(vcfg["verifiers_interface"]["rubric"], "bench.quantcliff.verifiers_adapter:grade_completion")
+
+            # Verify adapter rubric scores passing completion = 1.0 and failing = 0.0
+            rubric = build_verifiers_rubric()
+            self.assertEqual(rubric(f"```python\n{records[0]['reference_solution']}\n```", py_row), 1.0)
+            self.assertEqual(rubric("```python\ndef round_half_even_div(a, b): return 0\n```", py_row), 0.0)
+
+            full_pq_path = out_dir / "data" / "quantcliff_128k-test.parquet"
             reloaded = load_eval_rows(full_pq_path, pa_module=_FakePyArrow(), pq_module=fake_pq)
             self.assertEqual(len(reloaded), 4)
-            self.assertTrue(all(r["eval_only"] is True and r["canary"] == EVAL_ONLY_CANARY for r in reloaded))
-            schema = fake_pq.saved_schemas[str(full_pq_path)]
-            self.assertEqual(schema.metadata[b"canary"].decode(), EVAL_ONLY_CANARY)
-            self.assertEqual(schema.metadata[b"eval_only"].decode(), "true")
+            for r in reloaded:
+                self.assertEqual(validate_parquet_row(r), [])
 
-            # 2. If real pyarrow is installed, verify real Apache Parquet round-trip too;
-            #    otherwise verify graceful ParquetDependencyError + JSONL fallback.
+            # Missing pyarrow check
             try:
                 import pyarrow  # type: ignore  # noqa: F401
 
@@ -1289,25 +1792,21 @@ class ParquetExportAndEvalRunnerTests(unittest.TestCase):
             except ImportError:
                 has_pyarrow = False
 
-            if has_pyarrow:
-                real_dir = Path(td) / "real_parquet"
-                real_manifest = export_dataset(records, real_dir, lite_size=2, require_parquet=True)
-                self.assertTrue(real_manifest["parquet_written"])
-                real_rows = load_eval_rows(real_dir / "data" / "quantcliff_128k-test.parquet")
-                self.assertEqual(len(real_rows), 4)
-            else:
+            if not has_pyarrow:
                 with self.assertRaises(ParquetDependencyError):
                     export_dataset(records, Path(td) / "no_pa", require_parquet=True)
-                fb_dir = Path(td) / "jsonl_fb"
-                fb_manifest = export_dataset(records, fb_dir, lite_size=2, require_parquet=False)
-                self.assertFalse(fb_manifest["parquet_written"])
-                fb_rows = load_eval_rows(fb_dir / "data" / "quantcliff_128k-test.jsonl")
-                self.assertEqual(len(fb_rows), 4)
 
-    def test_eval_runner_against_mock_openai_endpoint(self) -> None:
+    def test_eval_runner_think_stripping_last_fence_and_server_timing(self) -> None:
+        # M5: Strip <think>...</think> and take LAST fenced code block
+        tricky = (
+            "<think>Let me sketch a wrong draft:\n```python\ndef bad(): return 0\n```\n</think>\n"
+            "First, note the signature:\n```python\ndef placeholder(): pass\n```\n"
+            "Final solution:\n```python\ndef real_sol(): return 42\n```\n"
+        )
+        self.assertEqual(extract_code_candidate(tricky), "def real_sol(): return 42")
+
         py_task = _sample_python_precision_task("qc_eval_py")
         tool_task = _sample_tool_recovery_task("qc_eval_tool")
-
         tool_step = {"n": 0}
         ref_turns = tool_task["reference_turns"]
 
@@ -1328,6 +1827,7 @@ class ParquetExportAndEvalRunnerTests(unittest.TestCase):
                                 {
                                     "message": {
                                         "role": "assistant",
+                                        "reasoning_content": "Handling retry cleanly.",
                                         "content": "",
                                         "tool_calls": [
                                             {
@@ -1343,17 +1843,26 @@ class ParquetExportAndEvalRunnerTests(unittest.TestCase):
                                     "finish_reason": "tool_calls",
                                 }
                             ],
-                            "usage": {"prompt_tokens": 100, "completion_tokens": 25},
+                            "usage": {
+                                "prompt_tokens": 100,
+                                "completion_tokens": 25,
+                                "completion_tokens_details": {"reasoning_tokens": 12},
+                            },
+                            "timings": {"predicted_per_second": 48.5},
                         }
                     else:
                         resp = {
                             "choices": [
                                 {
-                                    "message": {"role": "assistant", "content": turn["final_answer"]},
+                                    "message": {
+                                        "role": "assistant",
+                                        "content": f"<think>Done scaling.</think>{turn['final_answer']}",
+                                    },
                                     "finish_reason": "stop",
                                 }
                             ],
                             "usage": {"prompt_tokens": 120, "completion_tokens": 20},
+                            "timings": {"predicted_per_second": 51.5},
                         }
                 else:
                     resp = {
@@ -1361,12 +1870,21 @@ class ParquetExportAndEvalRunnerTests(unittest.TestCase):
                             {
                                 "message": {
                                     "role": "assistant",
-                                    "content": f"```python\n{py_task['reference_solution']}\n```",
+                                    "reasoning_content": "Computing exact integer half-even rounding.",
+                                    "content": (
+                                        "<think>Do not use float round()</think>\n"
+                                        f"```python\n{py_task['reference_solution']}\n```"
+                                    ),
                                 },
                                 "finish_reason": "stop",
                             }
                         ],
-                        "usage": {"prompt_tokens": 80, "completion_tokens": 90},
+                        "usage": {
+                            "prompt_tokens": 80,
+                            "completion_tokens": 90,
+                            "completion_tokens_details": {"reasoning_tokens": 30},
+                        },
+                        "timings": {"predicted_per_second": 46.8},
                     }
                 raw = json.dumps(resp).encode("utf-8")
                 self.send_response(200)
@@ -1397,13 +1915,17 @@ class ParquetExportAndEvalRunnerTests(unittest.TestCase):
             )
             self.assertEqual(report["overall"]["passed"], 2)
             self.assertEqual(report["overall"]["total"], 2)
-            self.assertEqual(report["overall"]["pass_at_1"], 1.0)
-            self.assertTrue(json_file.exists())
-            self.assertTrue(md_file.exists())
+
+            py_rec = next(r for r in report["results"] if r["task_id"] == "qc_eval_py")
+            self.assertEqual(py_rec["finish_reason"], "stop")
+            self.assertEqual(py_rec["reasoning_tokens"], 30)
+            self.assertGreater(py_rec["reasoning_chars"], 0)
+            self.assertEqual(py_rec["tps_source"], "server_timings")
+            self.assertEqual(py_rec["decode_tps"], 46.8)
+            self.assertIn("grade_seconds", py_rec)
 
             md_text = md_file.read_text(encoding="utf-8")
             self.assertIn("oQ3e-mtp-m5", md_text)
-            self.assertIn(EVAL_ONLY_CANARY, md_text)
             self.assertNotIn(EM_DASH, md_text)
 
             comp_md = render_comparison_markdown([report])

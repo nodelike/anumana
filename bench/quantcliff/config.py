@@ -36,7 +36,13 @@ EVAL_ONLY_LICENSE_NOTICE = (
 # Tokenizer and caching cost adjustments
 TOKENIZER_INFLATION_FACTOR = 1.3
 CACHE_READ_DISCOUNT = 0.05
+HAIKU_CACHE_READ_DISCOUNT = 0.10
+CACHE_WRITE_5M_MULTIPLIER = 1.25
 CACHE_WRITE_1H_MULTIPLIER = 2.0
+
+# Haiku 5.5 long-context pricing tier threshold (> 100K prompt tokens costs 5x)
+HAIKU_LONG_CONTEXT_THRESHOLD = 100_000
+HAIKU_MAX_QA_PROMPT_TOKENS = 100_000
 
 # Hard budget guards (USD)
 CREDIT_TOTAL_USD = 200.00
@@ -62,35 +68,65 @@ class ModelBatchPricing:
     input_per_mtok_usd: float
     output_per_mtok_usd: float
     cache_read_multiplier: float = CACHE_READ_DISCOUNT
+    cache_write_5m_multiplier: float = CACHE_WRITE_5M_MULTIPLIER
     cache_write_1h_multiplier: float = CACHE_WRITE_1H_MULTIPLIER
+    long_context_threshold: int | None = None
+    long_input_per_mtok_usd: float | None = None
+    long_output_per_mtok_usd: float | None = None
 
     @property
     def cache_read_per_mtok_usd(self) -> float:
         return self.input_per_mtok_usd * self.cache_read_multiplier
 
     @property
+    def cache_write_5m_per_mtok_usd(self) -> float:
+        return self.input_per_mtok_usd * self.cache_write_5m_multiplier
+
+    @property
     def cache_write_1h_per_mtok_usd(self) -> float:
         return self.input_per_mtok_usd * self.cache_write_1h_multiplier
 
 
-# Exact 50%-off Batch pricing table matching blueprint allocation ($192.00 planned)
+# Exact 50%-off Batch pricing table matching Anthropic Claude 5.5 rates
 BATCH_PRICING: dict[str, ModelBatchPricing] = {
     OPUS_MODEL: ModelBatchPricing(
         model_id=OPUS_MODEL,
         input_per_mtok_usd=2.00,
         output_per_mtok_usd=10.00,
+        cache_read_multiplier=CACHE_READ_DISCOUNT,
     ),
     SONNET_MODEL: ModelBatchPricing(
         model_id=SONNET_MODEL,
         input_per_mtok_usd=1.00,
         output_per_mtok_usd=5.00,
+        cache_read_multiplier=CACHE_READ_DISCOUNT,
     ),
     HAIKU_MODEL: ModelBatchPricing(
         model_id=HAIKU_MODEL,
-        input_per_mtok_usd=0.10,
-        output_per_mtok_usd=0.40,
+        input_per_mtok_usd=0.05,
+        output_per_mtok_usd=0.25,
+        cache_read_multiplier=HAIKU_CACHE_READ_DISCOUNT,
+        long_context_threshold=HAIKU_LONG_CONTEXT_THRESHOLD,
+        long_input_per_mtok_usd=0.25,
+        long_output_per_mtok_usd=1.25,
     ),
 }
+
+
+def normalize_model_id(model: str) -> str:
+    """Normalize dated Anthropic snapshot IDs (e.g. claude-opus-5-5-20261021) to pinned base IDs."""
+    cleaned = (model or "").strip()
+    if cleaned in BATCH_PRICING:
+        return cleaned
+    for pinned in PINNED_MODELS:
+        if cleaned.startswith(pinned + "-") or cleaned.startswith(pinned + "@"):
+            return pinned
+    raise ValueError(f"Unsupported or unpinned model ID: {model!r}")
+
+
+def resolve_model_pricing(model: str) -> ModelBatchPricing:
+    """Resolve Batch pricing for a pinned model ID or dated snapshot variant."""
+    return BATCH_PRICING[normalize_model_id(model)]
 
 
 @dataclass(frozen=True)
@@ -113,7 +149,7 @@ class WorkloadTier:
         return int(round(self.est_base_output_tokens * TOKENIZER_INFLATION_FACTOR))
 
 
-# Explicit effort and call plan matching the 3-tier hybrid ($192.00 target)
+# Explicit effort, headroom max_tokens (adaptive thinking + JSON), and call plan
 WORKLOAD_TIERS: dict[str, WorkloadTier] = {
     "precision_code": WorkloadTier(
         workload_id="precision_code",
@@ -124,7 +160,7 @@ WORKLOAD_TIERS: dict[str, WorkloadTier] = {
         planned_calls=1100,
         target_gold=900,
         est_base_output_tokens=3231,
-        max_tokens=8192,
+        max_tokens=16384,
         description="Python, Rust, SQLite SQL, C bit-level precision, boundary, and concurrency traps with 2 mutants",
     ),
     "kv128k_skeleton": WorkloadTier(
@@ -136,7 +172,7 @@ WORKLOAD_TIERS: dict[str, WorkloadTier] = {
         planned_calls=850,
         target_gold=700,
         est_base_output_tokens=2923,
-        max_tokens=8192,
+        max_tokens=16384,
         description="Multi-file cross-file needle invariant bug skeletons with tests and 2 mutants",
     ),
     "kv128k_distractor": WorkloadTier(
@@ -148,7 +184,7 @@ WORKLOAD_TIERS: dict[str, WorkloadTier] = {
         planned_calls=1600,
         target_gold=0,
         est_base_output_tokens=3679,
-        max_tokens=6144,
+        max_tokens=10240,
         description="Domain-matched realistic synthetic codebase distractor modules",
     ),
     "kv128k_decoy": WorkloadTier(
@@ -160,7 +196,7 @@ WORKLOAD_TIERS: dict[str, WorkloadTier] = {
         planned_calls=700,
         target_gold=0,
         est_base_output_tokens=3679,
-        max_tokens=6144,
+        max_tokens=10240,
         description="Adversarial near-miss decoy modules sharing vocabulary without matching target invariants",
     ),
     "tool_recovery_hard": WorkloadTier(
@@ -172,7 +208,7 @@ WORKLOAD_TIERS: dict[str, WorkloadTier] = {
         planned_calls=550,
         target_gold=450,
         est_base_output_tokens=2615,
-        max_tokens=6144,
+        max_tokens=12288,
         description="Multi-turn stateful tool-calling failure recovery traps (429/500, partial pagination, stale ETag)",
     ),
     "tool_recovery_schema": WorkloadTier(
@@ -184,7 +220,7 @@ WORKLOAD_TIERS: dict[str, WorkloadTier] = {
         planned_calls=550,
         target_gold=450,
         est_base_output_tokens=2154,
-        max_tokens=6144,
+        max_tokens=12288,
         description="Strict JSON/XML schema, sibling-tool disambiguation, and quoted <function= traps",
     ),
     "spec_decode_suite": WorkloadTier(
@@ -196,8 +232,8 @@ WORKLOAD_TIERS: dict[str, WorkloadTier] = {
         planned_calls=600,
         target_gold=500,
         est_base_output_tokens=2000,
-        max_tokens=12288,
-        description="Long-output (2K-8K token) deterministic refactors, migrations, and protocol implementations",
+        max_tokens=16384,
+        description="Long-output (1.5K-3.5K token) deterministic refactors, migrations, and protocol implementations",
     ),
     "qa_critic": WorkloadTier(
         workload_id="qa_critic",
@@ -208,7 +244,7 @@ WORKLOAD_TIERS: dict[str, WorkloadTier] = {
         planned_calls=3650,
         target_gold=0,
         est_base_output_tokens=769,
-        max_tokens=2048,
+        max_tokens=4096,
         description="Automated spec ambiguity, leakage, edge-case depth, and eval-only compliance critic",
     ),
     "repair_opus": WorkloadTier(
@@ -220,7 +256,7 @@ WORKLOAD_TIERS: dict[str, WorkloadTier] = {
         planned_calls=150,
         target_gold=0,
         est_base_output_tokens=3077,
-        max_tokens=8192,
+        max_tokens=16384,
         description="Targeted Opus repair pass for Gate 1/2/QA near-misses",
     ),
     "repair_sonnet": WorkloadTier(
@@ -232,7 +268,7 @@ WORKLOAD_TIERS: dict[str, WorkloadTier] = {
         planned_calls=100,
         target_gold=0,
         est_base_output_tokens=2500,
-        max_tokens=8192,
+        max_tokens=16384,
         description="Targeted Sonnet repair pass for Gate 1/2/QA near-misses",
     ),
 }
@@ -260,7 +296,7 @@ WAVE_PROFILES: dict[str, dict[str, int]] = {
         "tool_recovery_schema": 550,
         "spec_decode_suite": 600,
     },
-    # Granular Wave 1 sub-waves aligned with the 7-day plan
+    # Granular Wave 1 sub-waves
     "wave1-p1": {"precision_code": 1100},
     "wave1-p2-distractors": {"kv128k_distractor": 1600, "kv128k_decoy": 700},
     "wave1-p2-skeletons": {"kv128k_skeleton": 850},
@@ -299,7 +335,6 @@ def estimate_text_tokens(text: str, *, apply_inflation: bool = True) -> int:
     """Deterministic Claude 5.5 token count estimate with optional 1.3x inflation."""
     if not text:
         return 0
-    # Base ~4 chars/token floor combined with word count heuristic
     base = max(len(text) / 4.0, len(text.split()) * 1.25)
     if apply_inflation:
         base *= TOKENIZER_INFLATION_FACTOR
@@ -345,18 +380,40 @@ def compute_usage_cost_usd(
     model: str,
     *,
     uncached_input_tokens: int,
+    cache_write_5m_tokens: int = 0,
     cache_write_1h_tokens: int = 0,
     cache_read_tokens: int = 0,
     output_tokens: int = 0,
+    prompt_tokens_for_tier: int | None = None,
 ) -> float:
-    """Compute exact Batch USD cost for a single model's token counters."""
-    pricing = BATCH_PRICING.get(model)
-    if pricing is None:
-        raise ValueError(f"Unsupported or unpinned model ID: {model!r}")
+    """Compute exact Batch USD cost for a model (handling dated snapshots, 5m/1h cache, and >100K Haiku tier)."""
+    pricing = resolve_model_pricing(model)
+
+    total_prompt = (
+        prompt_tokens_for_tier
+        if prompt_tokens_for_tier is not None
+        else (uncached_input_tokens + cache_write_5m_tokens + cache_write_1h_tokens + cache_read_tokens)
+    )
+    use_long = (
+        pricing.long_context_threshold is not None
+        and total_prompt > pricing.long_context_threshold
+        and pricing.long_input_per_mtok_usd is not None
+        and pricing.long_output_per_mtok_usd is not None
+    )
+
+    in_rate = pricing.long_input_per_mtok_usd if use_long else pricing.input_per_mtok_usd
+    out_rate = pricing.long_output_per_mtok_usd if use_long else pricing.output_per_mtok_usd
+    assert in_rate is not None and out_rate is not None
+
+    cw5_rate = in_rate * pricing.cache_write_5m_multiplier
+    cw1_rate = in_rate * pricing.cache_write_1h_multiplier
+    cr_rate = in_rate * pricing.cache_read_multiplier
+
     cost = (
-        (uncached_input_tokens / 1_000_000.0) * pricing.input_per_mtok_usd
-        + (cache_write_1h_tokens / 1_000_000.0) * pricing.cache_write_1h_per_mtok_usd
-        + (cache_read_tokens / 1_000_000.0) * pricing.cache_read_per_mtok_usd
-        + (output_tokens / 1_000_000.0) * pricing.output_per_mtok_usd
+        (uncached_input_tokens / 1_000_000.0) * in_rate
+        + (cache_write_5m_tokens / 1_000_000.0) * cw5_rate
+        + (cache_write_1h_tokens / 1_000_000.0) * cw1_rate
+        + (cache_read_tokens / 1_000_000.0) * cr_rate
+        + (output_tokens / 1_000_000.0) * out_rate
     )
     return round(cost, 6)
