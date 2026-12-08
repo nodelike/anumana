@@ -4,6 +4,7 @@
 import copy
 import hashlib
 import http.server
+import io
 import json
 import re
 import shutil
@@ -21,6 +22,7 @@ if str(BENCH_DIR) not in sys.path:
 import bench_openai  # noqa: E402
 import check_recipes  # noqa: E402
 import export_registry  # noqa: E402
+import stream as bench_stream  # noqa: E402
 
 
 class MockLabState:
@@ -529,6 +531,326 @@ class BenchOpenAILabGatesTests(unittest.TestCase):
         self.assertEqual(res["memory"]["after"]["server_footprint_gib"], 19.5)
         self.assertGreaterEqual(res["memory"]["peak"]["samples"], 1)
         self.assertEqual(res["memory"]["peak"]["peak_server_footprint_gib"], 19.5)
+
+
+class MockStreamState:
+    def __init__(
+        self,
+        *,
+        enable_stats: bool = True,
+        stats_gib: float = 18.2,
+        fail_status: int | None = None,
+        fail_body: str = "",
+        emit_usage: bool = True,
+    ):
+        self.enable_stats = enable_stats
+        self.stats_gib = stats_gib
+        self.fail_status = fail_status
+        self.fail_body = fail_body
+        self.emit_usage = emit_usage
+        self.auth_headers: list[str | None] = []
+        self.stats_auth_headers: list[str | None] = []
+        self.chat_payloads: list[dict] = []
+
+
+def start_mock_stream_server(state: MockStreamState) -> tuple[http.server.ThreadingHTTPServer, str, threading.Thread]:
+    rust_code = (
+        "Here is a minimal spinlock:\n\n"
+        "```rust\n"
+        "use std::sync::atomic::{AtomicBool, Ordering};\n"
+        "\n"
+        "// Acquire spinlock\n"
+        "pub struct SpinLock<'a> {\n"
+        "    locked: &'a AtomicBool,\n"
+        "}\n"
+        "\n"
+        "impl<'a> SpinLock<'a> {\n"
+        "    pub fn lock(&self) {\n"
+        "        while self.locked.swap(true, Ordering::Acquire) {\n"
+        "            core::hint::spin_loop();\n"
+        "        }\n"
+        "        let tag = 'x';\n"
+        "        println!(\"locked {} {}\", 1, tag);\n"
+        "    }\n"
+        "}\n"
+        "```\n"
+        "Done.\n"
+    )
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format, *args):  # noqa: A002
+            return
+
+        def _send_json(self, code: int, payload: dict) -> None:
+            raw = json.dumps(payload).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self) -> None:
+            if self.path == "/admin/api/stats":
+                state.stats_auth_headers.append(self.headers.get("Authorization"))
+                if not state.enable_stats:
+                    self._send_json(404, {"error": "not found"})
+                    return
+                mem_bytes = int(round(state.stats_gib * (1024**3)))
+                self._send_json(
+                    200,
+                    {
+                        "active_models": {
+                            "model_memory_used": mem_bytes,
+                            "memory_pressure": {"current_bytes": mem_bytes},
+                        }
+                    },
+                )
+                return
+            self._send_json(404, {"error": "not found"})
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+
+            if self.path == "/tokenize":
+                text = str(body.get("prompt") or "")
+                self._send_json(200, {"count": max(1, len(text.split()))})
+                return
+
+            if self.path != "/v1/chat/completions":
+                self._send_json(404, {"error": "not found"})
+                return
+
+            state.auth_headers.append(self.headers.get("Authorization"))
+            state.chat_payloads.append(body)
+
+            if state.fail_status is not None:
+                raw = state.fail_body.encode("utf-8")
+                self.send_response(state.fail_status)
+                self.send_header("Content-Type", "text/plain")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+
+            events: list[dict] = [
+                {"choices": [{"delta": {"role": "assistant", "content": ""}}]},
+                {"choices": [{"delta": {"reasoning_content": "\nPlan: use AtomicBool"}}]},
+                {"choices": [{"delta": {"reasoning_content": " with Acquire ordering."}}]},
+            ]
+            # Split content into small uneven chunks to stress incremental fence/token boundaries
+            step = 7
+            for i in range(0, len(rust_code), step):
+                events.append({"choices": [{"delta": {"content": rust_code[i : i + step]}}]})
+            events.append({"choices": [{"delta": {}, "finish_reason": "stop"}]})
+            if state.emit_usage:
+                events.append(
+                    {
+                        "choices": [],
+                        "usage": {
+                            "prompt_tokens": 18,
+                            "completion_tokens": 671,
+                            "total_time": 12.1,
+                            "generation_duration": 12.05,
+                            "generation_tokens_per_second": 55.7,
+                        },
+                    }
+                )
+            for evt in events:
+                self.wfile.write(f"data: {json.dumps(evt)}\n\n".encode("utf-8"))
+                self.wfile.flush()
+            self.wfile.write(b"data: [DONE]\n\n")
+            self.wfile.flush()
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, f"http://127.0.0.1:{port}/v1", thread
+
+
+class StreamCLITests(unittest.TestCase):
+    def test_aura_noir_streaming_reasoning_rust_code_stats_and_zero_key_leak(self) -> None:
+        secret = "sk-super-secret-omlx-test-key-999"
+        state = MockStreamState(enable_stats=True, stats_gib=18.2)
+        server, base_url, _ = start_mock_stream_server(state)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+
+        out = io.StringIO()
+        err = io.StringIO()
+        rc = bench_stream.main(
+            [
+                "--model",
+                "qwen4",
+                "--base-url",
+                base_url,
+                "--api-key-env",
+                "OMLX_API_KEY",
+                "--force-color",
+                "Write a small spinlock in Rust",
+            ],
+            out_stream=out,
+            err_stream=err,
+            env={"OMLX_API_KEY": secret},
+        )
+        self.assertEqual(rc, 0, err.getvalue())
+        text = out.getvalue()
+        plain = bench_stream.ANSI_RE.sub("", text)
+
+        # Auth header sent to both completions and stats, never leaked to output
+        self.assertEqual(state.auth_headers, [f"Bearer {secret}"])
+        self.assertIn(f"Bearer {secret}", state.stats_auth_headers)
+        self.assertNotIn(secret, text)
+        self.assertNotIn(secret, err.getvalue())
+
+        # Aura Noir 24-bit Truecolor palette checks
+        self.assertIn(bench_stream.C_PURPLE, text)   # #a277ff thinking header + keywords
+        self.assertIn(bench_stream.C_MUTED, text)    # #736f80 thinking label + metadata
+        self.assertIn(bench_stream.C_THINK, text)    # #565461 dimmed reasoning + comments
+        self.assertIn(bench_stream.C_INK, text)      # #e7e5ef normal ink
+        self.assertIn(bench_stream.C_GOLD, text)     # #ffca85 types + numbers
+        self.assertIn(bench_stream.C_MINT, text)     # #61ffca strings
+        self.assertIn(bench_stream.C_PINK, text)     # #ff6ac1 functions + macros
+        self.assertIn(bench_stream.C_GREEN, text)    # #54ffbe summary checkmark
+
+        # Specific token highlighting checks
+        self.assertIn(f"{bench_stream.C_PURPLE}pub", text)
+        self.assertIn(f"{bench_stream.C_GOLD}AtomicBool", text)
+        self.assertIn(f"{bench_stream.C_PINK}println!", text)
+        self.assertIn(f"{bench_stream.C_PINK}lock", text)
+        self.assertIn(f"{bench_stream.C_COMMENT}// Acquire spinlock", text)
+        self.assertIn(f"{bench_stream.C_MINT}\"locked {{}} {{}}\"", text)
+
+        # Zero dropped characters after stripping ANSI
+        self.assertIn("Plan: use AtomicBool with Acquire ordering.", plain)
+        self.assertIn("pub struct SpinLock<'a> {", plain)
+        self.assertIn("let tag = 'x';", plain)
+        self.assertIn("println!(\"locked {} {}\", 1, tag);", plain)
+        self.assertIn("Done.", plain)
+
+        # Real server usage + oMLX Metal+CPU GiB in final summary, zero em dashes
+        self.assertIn("✓ 671 tokens in 12.1s · 55.7 tok/s · 18.2 GiB Metal+CPU", plain)
+        self.assertNotIn("\u2014", plain)
+
+    def test_no_color_and_env_no_color_emit_zero_ansi(self) -> None:
+        state = MockStreamState(enable_stats=True, stats_gib=18.2)
+        server, base_url, _ = start_mock_stream_server(state)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+
+        for argv, env in (
+            (["--base-url", base_url, "--no-color", "--force-color", "hello"], {}),
+            (["--base-url", base_url, "hello"], {"NO_COLOR": "1"}),
+        ):
+            out = io.StringIO()
+            err = io.StringIO()
+            rc = bench_stream.main(argv, out_stream=out, err_stream=err, env=env)
+            self.assertEqual(rc, 0, err.getvalue())
+            self.assertNotIn("\x1b", out.getvalue())
+            self.assertNotIn("\x1b", err.getvalue())
+            self.assertIn("✓ 671 tokens in 12.1s · 55.7 tok/s · 18.2 GiB Metal+CPU", out.getvalue())
+
+    def test_localhost_omlx_settings_fallback_and_remote_isolation(self) -> None:
+        secret = "omlx-local-fallback-key-777"
+        with tempfile.TemporaryDirectory(prefix="benchnode_omlx_") as td:
+            settings_file = Path(td) / "settings.json"
+            settings_file.write_text(json.dumps({"auth": {"api_key": secret}}), encoding="utf-8")
+
+            # Localhost falls back when env var is unset
+            self.assertEqual(
+                bench_stream.resolve_api_key("http://127.0.0.1:8000/v1", "OMLX_API_KEY", env={}, settings_path=settings_file),
+                secret,
+            )
+            self.assertEqual(
+                bench_stream.resolve_api_key("http://localhost:8000/v1", "OMLX_API_KEY", env={}, settings_path=settings_file),
+                secret,
+            )
+            # Non-localhost NEVER reads local ~/.omlx/settings.json
+            self.assertIsNone(
+                bench_stream.resolve_api_key("https://api.example.com/v1", "OMLX_API_KEY", env={}, settings_path=settings_file)
+            )
+            # Env var takes precedence over settings.json
+            self.assertEqual(
+                bench_stream.resolve_api_key(
+                    "http://127.0.0.1:8000/v1",
+                    "OMLX_API_KEY",
+                    env={"OMLX_API_KEY": "env-wins"},
+                    settings_path=settings_file,
+                ),
+                "env-wins",
+            )
+
+            # End-to-end check: error response echoing key is scrubbed before stderr
+            state = MockStreamState(fail_status=500, fail_body=f"upstream rejected {secret}")
+            server, base_url, _ = start_mock_stream_server(state)
+            self.addCleanup(server.shutdown)
+            self.addCleanup(server.server_close)
+            out = io.StringIO()
+            err = io.StringIO()
+            rc = bench_stream.main(
+                ["--base-url", base_url, "--no-color", "hi"],
+                out_stream=out,
+                err_stream=err,
+                env={},
+                settings_path=settings_file,
+            )
+            self.assertEqual(rc, 1)
+            self.assertNotIn(secret, out.getvalue())
+            self.assertNotIn(secret, err.getvalue())
+            self.assertIn("[REDACTED]", err.getvalue())
+
+    def test_non_omlx_server_omits_mem_and_accepts_stdin_and_recipe(self) -> None:
+        state = MockStreamState(enable_stats=False, emit_usage=False)
+        server, base_url, _ = start_mock_stream_server(state)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+
+        recipe_path = ROOT_DIR / "recipes" / "apple-m5-32gb" / "qwen4-35b-a3b-oq3e-mtp.json"
+        out = io.StringIO()
+        err = io.StringIO()
+        rc = bench_stream.main(
+            ["--recipe", str(recipe_path), "--base-url", base_url, "--no-color"],
+            in_stream=io.StringIO("Prompt from stdin"),
+            out_stream=out,
+            err_stream=err,
+            env={},
+        )
+        self.assertEqual(rc, 0, err.getvalue())
+        text = out.getvalue()
+        self.assertIn("benchnode · qwen4 · apple-m5-32gb · ctx 128k", text)
+        self.assertNotIn("Metal+CPU", text)
+        self.assertIn("✓ ", text)
+        self.assertEqual(state.chat_payloads[0]["messages"][-1]["content"], "Prompt from stdin")
+
+    def test_status_line_and_python_json_highlighting(self) -> None:
+        status = bench_stream.format_status_line(
+            phase="generating",
+            elapsed_s=3.4,
+            tokens=180,
+            tps=52.9,
+            mem_gib=18.2,
+            pulse=True,
+            use_color=True,
+            max_width=80,
+        )
+        self.assertIn(bench_stream.C_GREEN, status)
+        self.assertNotIn("\u2014", status)
+        self.assertLessEqual(bench_stream.visible_len(status), 80)
+
+        hl = bench_stream.IncrementalHighlighter(use_color=True)
+        py_sample = "```python\n# note\ndef add(x: int) -> int:\n    return x + 42\n```\n"
+        rendered = "".join(hl.feed(ch) for ch in py_sample) + hl.flush()
+        self.assertEqual(bench_stream.ANSI_RE.sub("", rendered), py_sample)
+        self.assertIn(f"{bench_stream.C_COMMENT}# note", rendered)
+        self.assertIn(f"{bench_stream.C_PURPLE}def", rendered)
+        self.assertIn(f"{bench_stream.C_PINK}add", rendered)
+        self.assertIn(f"{bench_stream.C_GOLD}int", rendered)
+        self.assertIn(f"{bench_stream.C_GOLD}42", rendered)
 
 
 if __name__ == "__main__":

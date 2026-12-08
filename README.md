@@ -17,7 +17,9 @@ Built to test what actually works for real local work (load, chat, reasoning, to
 
 | Device | Model | Quant / Engine | Context | Prefill (tok/s) | Decode (tok/s) | Tool Call | Peak Memory | Result / Recipe |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `apple-m5-32gb` | `Qwen4-35B-A3B` | `oQ3e-mtp` · oMLX `v0.8.6rc1` | 128K | 898.4 | 44.8 | PASS | 22.35 GiB | [result](results/20261208-101019Z_apple-m5-32gb-qwen4.md) · [recipe](recipes/apple-m5-32gb/README.md) |
+| `apple-m5-32gb` | `Qwen4-35B-A3B` | `oQ3e-mtp` · oMLX `v0.8.6rc1` | 128K | 927 | 46.8 | PASS | 22.35 GiB | [PR #685](https://github.com/sybil-solutions/local-ai-registry/pull/685) · [result](results/20261208-101019Z_apple-m5-32gb-qwen4.md) · [recipe](recipes/apple-m5-32gb/README.md) |
+
+Headline `apple-m5-32gb` throughput (`927 tok/s` cold prefill, `46.8 tok/s` decode) reflects the verified upstream `local-ai-registry` [PR #685](https://github.com/sybil-solutions/local-ai-registry/pull/685) run; our saved local 6-gate card ([20261208-101019Z_apple-m5-32gb-qwen4.md](results/20261208-101019Z_apple-m5-32gb-qwen4.md)) recorded `898.4 tok/s` cold prefill, `44.8 tok/s` sustained 30s decode, and `22.35 GiB` peak Metal+CPU footprint.
 
 ## Structure
 
@@ -25,9 +27,23 @@ Built to test what actually works for real local work (load, chat, reasoning, to
 benchnode/
 ├── hardware/    # Registry-aligned hardware specs keyed by device slug (no personal hostnames)
 ├── recipes/     # Copy-paste configs per device (e.g. recipes/apple-m5-32gb/)
-├── bench/       # Zero-dependency benchmark, lab-gate runner, recipe validator, and registry exporter
+├── bench/       # Zero-dependency live streaming CLI, benchmark/lab-gate runner, recipe validator, and registry exporter
 └── results/     # Raw timestamped JSON runs + shareable Markdown result cards
 ```
+
+## Live Streaming CLI (Ghostty / 24-bit ANSI)
+
+Stream local OpenAI-compatible responses straight in Ghostty (or any 24-bit Truecolor terminal) with zero external dependencies, Aura Noir dimmed thinking + incremental fenced code syntax highlighting, live `tok/s` + oMLX Metal+CPU GiB telemetry, and real server `usage` / `timings` summary:
+
+```bash
+python3 bench/stream.py \
+  --model qwen4 \
+  --base-url http://127.0.0.1:8000/v1 \
+  --api-key-env OMLX_API_KEY \
+  "Write a small spinlock in Rust using AtomicBool with acquire/release ordering."
+```
+
+Defaults target `http://127.0.0.1:8000/v1`, model `qwen4`, device `apple-m5-32gb`, and context `128k` (or pass `--recipe recipes/apple-m5-32gb/qwen4-35b-a3b-oq3e-mtp.json` to load display metadata automatically). Prompts can be passed as positional arguments or piped on `stdin`. When `OMLX_API_KEY` is unset and `--base-url` points to `127.0.0.1` / `localhost`, `bench/stream.py` reads `~/.omlx/settings.json` locally without ever echoing the key. Pass `--no-color` (or set `NO_COLOR=1`) for plain output, or `--force-color` when piping ANSI output.
 
 ## Quick Run
 
