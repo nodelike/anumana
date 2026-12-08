@@ -370,7 +370,9 @@ def validate_kv128k_skeleton(record: dict[str, Any]) -> list[str]:
                 if p_str in needle_paths:
                     errors.append(f"needle_files[{idx}].path duplicate {p_str!r}")
                 needle_paths.add(p_str)
-            if not isinstance(nf.get("content"), str) or not nf["content"].strip():
+            content = nf.get("content")
+            is_init_py = not p_errs and (str(nf["path"]) == "__init__.py" or str(nf["path"]).endswith("/__init__.py"))
+            if not isinstance(content, str) or (not content.strip() and not is_init_py):
                 errors.append(f"needle_files[{idx}].content must be a non-empty string")
 
     if lang == "rust" and "src/lib.rs" not in needle_paths:

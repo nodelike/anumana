@@ -43,6 +43,7 @@ from bench.quantcliff.config import (
     DEFAULT_FULL_BUDGET_USD,
     DEFAULT_RECHECK_BUDGET_USD,
     DEFAULT_SMOKE_BUDGET_USD,
+    WAVE_PROFILES,
     MIN_SHARED_SYSTEM_TOKENS,
     PROMPT_CACHE_CONTROL,
     TOKENIZER_INFLATION_FACTOR,
@@ -861,10 +862,11 @@ class ConfigPricingAndPromptsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_user_prompt("qa_critic", 0, candidate_task=huge_task)
 
-    def test_wave1_zero_duplicate_seed_tuples_across_all_5950_calls(self) -> None:
-        # B3: Mixed-radix orthogonal seed matrix produces 0 duplicate tuples across all 5,950 calls
+    def test_wave1_zero_duplicate_seed_tuples_across_all_calls(self) -> None:
+        # B3: Mixed-radix orthogonal seed matrix produces 0 duplicate tuples across all Wave 1 calls
+        expected_calls = sum(WAVE_PROFILES["wave1-all"].values())
         items = build_wave_requests("wave1-all")
-        self.assertEqual(len(items), 5950)
+        self.assertEqual(len(items), expected_calls)
         seen_tuples: set[str] = set()
         seen_cids: set[str] = set()
         for req, meta in items:
@@ -874,7 +876,7 @@ class ConfigPricingAndPromptsTests(unittest.TestCase):
             st = json.dumps(meta["seed_meta"]["seed_tuple"], sort_keys=True)
             self.assertNotIn(st, seen_tuples, f"Duplicate seed tuple found: {st}")
             seen_tuples.add(st)
-        self.assertEqual(len(seen_tuples), 5950)
+        self.assertEqual(len(seen_tuples), expected_calls)
 
     def test_wave0_smoke_full_plan_and_wave2_safety_guard(self) -> None:
         smoke_items = build_wave_requests("wave0-smoke")
