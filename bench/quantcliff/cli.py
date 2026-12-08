@@ -33,7 +33,12 @@ from .eval_runner import render_comparison_markdown, run_eval_suite
 from .export_parquet import ParquetDependencyError, export_dataset
 from .prompts import build_wave_requests
 from .schemas import validate_qa_critic
-from .verifier import ContaminationScanner, MinHashDeduplicator, verify_task_gates_1_2_5
+from .verifier import (
+    ContaminationScanner,
+    MinHashDeduplicator,
+    normalize_rust_spec_decode_record,
+    verify_task_gates_1_2_5,
+)
 
 
 def _load_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -307,19 +312,20 @@ def cmd_verify(args: argparse.Namespace) -> int:
     failed_records: list[dict[str, Any]] = list(batch_errors)
 
     for rec in candidates:
-        res = verify_task_gates_1_2_5(rec, scanner=scanner)
+        norm_rec = normalize_rust_spec_decode_record(rec)
+        res = verify_task_gates_1_2_5(norm_rec, scanner=scanner)
         if res["passed"]:
-            enriched = dict(rec)
+            enriched = dict(norm_rec)
             if "mutation_kill_rate" in res:
                 enriched["mutation_kill_rate"] = res["mutation_kill_rate"]
             passed_125.append(enriched)
         else:
             failed_records.append(
                 {
-                    "task_id": rec.get("task_id") or rec.get("module_id"),
-                    "task": rec,
+                    "task_id": norm_rec.get("task_id") or norm_rec.get("module_id"),
+                    "task": norm_rec,
                     "diagnostics": _collect_verification_diagnostics(res),
-                    "tier": _infer_repair_tier(rec),
+                    "tier": _infer_repair_tier(norm_rec),
                     "repairable": True,
                     "verification": res,
                 }

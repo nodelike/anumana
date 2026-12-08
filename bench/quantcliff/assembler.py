@@ -1,8 +1,9 @@
 """Gate 3: Exact 16K/32K/64K/128K token repository assembler for Pillar 2 (kv128k_repo).
 
-Uses a local Qwen4 tokenizer via `tokenizers` or `transformers` when installed and
-configured, or a deterministic documented fallback tokenizer (`qwen4_fallback_regex_v1`)
-that records exact measured token counts and needle depth metadata.
+Uses a local Qwen4 tokenizer via `tokenizers`, `tiktoken` (`tiktoken.model` +
+`tokenizer_config.json`), or `transformers` when installed and configured, or a
+deterministic documented fallback tokenizer (`qwen4_fallback_regex_v1`) that records
+exact measured token counts and needle depth metadata.
 
 Places invariant needle files at `needle_depth` and places `target_file` near the end
 right before TASK INSTRUCTIONS to maximize cross-file KV recall distance.
@@ -10,8 +11,10 @@ right before TASK INSTRUCTIONS to maximize cross-file KV recall distance.
 
 from __future__ import annotations
 
+import base64
 import copy
 import hashlib
+import json
 import os
 import re
 from pathlib import Path
@@ -27,6 +30,19 @@ from .config import (
 _FALLBACK_TOKEN_RE = re.compile(
     r"[A-Za-z_][A-Za-z0-9_]{0,11}|[0-9]{1,3}|[ \t]+|\n|[^\sA-Za-z0-9_]"
 )
+
+# Exact Qwen4 BPE pretokenization regex and vocabulary layout (248,044 base + 276 special/reserved = 248,320)
+_QWEN4_DEFAULT_PAT_STR = (
+    r"(?i:'s|'t|'re|'ve|'m|'ll|'d)"
+    r"|[^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+"
+    r"|\p{N}"
+    r"| ?[^\s\p{L}\p{M}\p{N}]+[\r\n]*"
+    r"|\s*[\r\n]+"
+    r"|\s+(?!\S)"
+    r"|\s+"
+)
+_QWEN4_BASE_VOCAB_SIZE = 248044
+_QWEN4_RESERVED_SPECIAL_TOKENS = 276
 
 
 class TokenCounter:
@@ -58,6 +74,66 @@ class TokenCounter:
             except Exception:
                 pass
 
+        tiktoken_path = p / "tiktoken.model" if p.is_dir() else p
+        if tiktoken_path.is_file() and (tiktoken_path.name == "tiktoken.model" or tiktoken_path.suffix == ".model"):
+            try:
+                import tiktoken  # type: ignore
+
+                mergeable_ranks: dict[bytes, int] = {}
+                with tiktoken_path.open("r", encoding="utf-8") as fh:
+                    for raw_line in fh:
+                        line = raw_line.strip()
+                        if not line:
+                            continue
+                        b64_token, rank_str = line.split()
+                        mergeable_ranks[base64.b64decode(b64_token)] = int(rank_str)
+                if not mergeable_ranks:
+                    raise ValueError("empty tiktoken.model")
+
+                cfg: dict[str, Any] = {}
+                cfg_path = tiktoken_path.parent / "tokenizer_config.json"
+                if cfg_path.is_file():
+                    loaded_cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+                    if isinstance(loaded_cfg, dict):
+                        cfg = loaded_cfg
+
+                pat_str = str(cfg.get("pretokenize_regex") or _QWEN4_DEFAULT_PAT_STR)
+                known_specials: dict[int, str] = {}
+                raw_added = cfg.get("added_tokens_decoder")
+                if isinstance(raw_added, dict):
+                    for tid_str, meta in raw_added.items():
+                        try:
+                            tid = int(tid_str)
+                        except (TypeError, ValueError):
+                            continue
+                        content = meta.get("content") if isinstance(meta, dict) else str(meta)
+                        if isinstance(content, str) and content:
+                            known_specials[tid] = content
+
+                first_special = max(mergeable_ranks.values()) + 1
+                max_known_id = max(known_specials.keys()) if known_specials else (first_special - 1)
+                target_vocab = max(first_special, max_known_id + 1)
+                if len(mergeable_ranks) == _QWEN4_BASE_VOCAB_SIZE:
+                    target_vocab = max(target_vocab, _QWEN4_BASE_VOCAB_SIZE + _QWEN4_RESERVED_SPECIAL_TOKENS)
+
+                special_tokens: dict[str, int] = {}
+                for tid in range(first_special, target_vocab):
+                    tok_str = known_specials.get(tid, f"<|reserved_token_{tid}|>")
+                    special_tokens[tok_str] = tid
+
+                self._backend = tiktoken.Encoding(
+                    name="qwen4_tiktoken",
+                    pat_str=pat_str,
+                    mergeable_ranks=mergeable_ranks,
+                    special_tokens=special_tokens,
+                )
+                self._backend_kind = "tiktoken"
+                self.tokenizer_name = "qwen4_tiktoken"
+                self.is_exact_qwen4 = True
+                return
+            except Exception:
+                pass
+
         try:
             from transformers import AutoTokenizer  # type: ignore
 
@@ -68,14 +144,33 @@ class TokenCounter:
         except Exception:
             pass
 
+    @property
+    def vocab_size(self) -> int | None:
+        if self._backend_kind == "tiktoken":
+            return int(self._backend.n_vocab)
+        if self._backend_kind == "tokenizers":
+            return int(self._backend.get_vocab_size())
+        if self._backend_kind == "transformers":
+            return int(len(self._backend))
+        return None
+
     def encode(self, text: str) -> list[Any]:
         if not text:
             return []
+        if self._backend_kind == "tiktoken":
+            return list(self._backend.encode(text, allowed_special="all"))
         if self._backend_kind == "tokenizers":
             return list(self._backend.encode(text).ids)
         if self._backend_kind == "transformers":
             return list(self._backend.encode(text, add_special_tokens=False))
         return _FALLBACK_TOKEN_RE.findall(text)
+
+    def decode(self, token_ids: list[Any]) -> str:
+        if not token_ids:
+            return ""
+        if self._backend_kind in ("tiktoken", "tokenizers", "transformers"):
+            return str(self._backend.decode([int(t) for t in token_ids]))
+        return "".join(str(t) for t in token_ids)
 
     def count(self, text: str) -> int:
         return len(self.encode(text))

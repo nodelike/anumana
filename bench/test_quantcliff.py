@@ -3,17 +3,21 @@
 
 from __future__ import annotations
 
+import base64
 import http.server
 import json
 import os
 import platform
 import shutil
+import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from bench.quantcliff import (
     ANTHROPIC_API_VERSION,
@@ -76,6 +80,11 @@ from bench.quantcliff.verifier import (
     ContaminationScanner,
     MinHashDeduplicator,
     ToolRecoverySimulator,
+    _run_c_task,
+    _run_python_single_file,
+    _run_sqlite_task,
+    _truncate_diagnostic,
+    normalize_rust_spec_decode_record,
     validate_args_against_schema,
     verify_gate1,
     verify_gate2,
@@ -2028,8 +2037,18 @@ class ParquetExportAndEvalRunnerTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="qc_eval_") as td:
             exp_dir = Path(td) / "dataset"
-            export_dataset([py_task, tool_task], exp_dir, lite_size=2, require_parquet=False)
-            ds_file = exp_dir / "data" / "quantcliff_lite_300-test.jsonl"
+            manifest = export_dataset(
+                [py_task, tool_task],
+                exp_dir,
+                lite_size=2,
+                require_parquet=False,
+                write_jsonl_mirror=True,
+            )
+            ds_file = exp_dir / (
+                "data/quantcliff_lite_300-test.parquet"
+                if manifest["parquet_written"]
+                else "data/quantcliff_lite_300-test.jsonl"
+            )
 
             report, json_file, md_file = run_eval_suite(
                 dataset_path=ds_file,
@@ -2064,6 +2083,337 @@ class ParquetExportAndEvalRunnerTests(unittest.TestCase):
             text = py_file.read_text(encoding="utf-8")
             self.assertNotIn(EM_DASH, text, f"Em dash found in {py_file}")
         self.assertNotIn(EM_DASH, Path(__file__).read_text(encoding="utf-8"))
+
+
+class Wave2RecoveryAndQwen4TiktokenTests(unittest.TestCase):
+    def _sample_rust_spec_decode_base(self) -> dict[str, Any]:
+        return {
+            "task_id": "qc_spec_rs_0001",
+            "pillar": "spec_decode_suite",
+            "language": "rust",
+            "category": "protocol_frame_codec",
+            "domain": "kv_cache_gateway",
+            "target_output_tokens": 1500,
+            "difficulty": "hard",
+            "title": "Rust sliding checksum accumulator",
+            "prompt": "Implement checksum_window(data: &[u8]) -> u32 with deterministic mixing.",
+            "starter_code": "pub fn checksum_window(_data: &[u8]) -> u32 { 0 }\n",
+            "reference_solution": (
+                "pub fn label_slice<'a>(s: &'a str) -> &'a str {\n"
+                "    s\n"
+                "}\n\n"
+                "pub fn checksum_window(data: &[u8]) -> u32 {\n"
+                "    let mut acc: u32 = 1;\n"
+                "    for &b in data {\n"
+                "        acc = acc.wrapping_mul(31).wrapping_add(b as u32);\n"
+                "    }\n"
+                "    acc\n"
+                "}\n"
+            ),
+            "test_suite": (
+                "#[cfg(test)]\n"
+                "mod tests {\n"
+                "    use super::*;\n"
+                "    #[test]\n"
+                "    fn test_checksum() {\n"
+                "        assert_eq!(label_slice(\"ok\"), \"ok\");\n"
+                "        assert_eq!(checksum_window(b\"ab\"), 1u32.wrapping_mul(31).wrapping_add(97).wrapping_mul(31).wrapping_add(98));\n"
+                "        assert_eq!(checksum_window(b\"\"), 1);\n"
+                "    }\n"
+                "}\n"
+            ),
+            "mutants": [
+                {
+                    "id": "m1_bad_seed",
+                    "bug_description": "Starts accumulator at 0 instead of 1",
+                    "patches": [
+                        {
+                            "find": "let mut acc: u32 = 1;",
+                            "replace": "let mut acc: u32 = 0;",
+                        }
+                    ],
+                },
+                {
+                    "id": "m2_bad_multiplier",
+                    "bug_description": "Uses multiplier 17 instead of 31",
+                    "patches": [
+                        {
+                            "find": "acc = acc.wrapping_mul(31).wrapping_add(b as u32);",
+                            "replace": "acc = acc.wrapping_mul(17).wrapping_add(b as u32);",
+                        }
+                    ],
+                },
+            ],
+            "eval_only": True,
+            "canary": EVAL_ONLY_CANARY,
+        }
+
+    def test_rust_spec_decode_extracts_trailing_cfg_test_when_test_suite_empty(self) -> None:
+        base = self._sample_rust_spec_decode_base()
+        tricky_tests = (
+            "#[cfg(test)]\n"
+            "mod tests {\n"
+            "    use super::*;\n"
+            "    #[test]\n"
+            "    fn test_with_tricky_braces() {\n"
+            '        let s = "} not a closing brace";\n'
+            '        let r = r#"raw } brace"#;\n'
+            "        let c = '}';\n"
+            "        // line comment with }\n"
+            "        /* outer /* } */ nested */\n"
+            "        assert_eq!(label_slice(s), s);\n"
+            "        assert_eq!(r.len() > 0, true);\n"
+            "        assert_eq!(c, '}');\n"
+            "        assert_eq!(checksum_window(b\"ab\"), 1u32.wrapping_mul(31).wrapping_add(97).wrapping_mul(31).wrapping_add(98));\n"
+            "        assert_eq!(checksum_window(b\"\"), 1);\n"
+            "    }\n"
+            "}\n"
+        )
+        rec = dict(base)
+        rec["reference_solution"] = base["reference_solution"] + "\n" + tricky_tests
+        rec["test_suite"] = "   \n"
+
+        norm = normalize_rust_spec_decode_record(rec)
+        self.assertNotIn("#[cfg(test)]", norm["reference_solution"])
+        self.assertIn("pub fn checksum_window", norm["reference_solution"])
+        self.assertIn("#[cfg(test)]", norm["test_suite"])
+        self.assertIn("test_with_tricky_braces", norm["test_suite"])
+        # Original record is not mutated in place
+        self.assertEqual(rec["test_suite"], "   \n")
+
+        g1 = verify_gate1(rec)
+        self.assertTrue(g1["passed"], g1)
+        if shutil.which("rustc"):
+            res = verify_task_gates_1_2_5(rec)
+            self.assertTrue(res["passed"], res)
+            self.assertEqual(res["mutation_kill_rate"], 1.0)
+
+    def test_rust_spec_decode_strips_duplicate_inline_cfg_test_module(self) -> None:
+        base = self._sample_rust_spec_decode_base()
+        inline_dup = (
+            "\n#[cfg(test)]\n"
+            "#[allow(dead_code)]\n"
+            "mod tests {\n"
+            "    use super::*;\n"
+            "    #[test]\n"
+            "    fn test_inline_dup() {\n"
+            "        assert_eq!(checksum_window(b\"\"), 1);\n"
+            "    }\n"
+            "}\n"
+        )
+        rec = dict(base)
+        rec["reference_solution"] = base["reference_solution"] + inline_dup
+
+        norm = normalize_rust_spec_decode_record(rec)
+        self.assertNotIn("mod tests", norm["reference_solution"])
+        self.assertNotIn("allow(dead_code)", norm["reference_solution"])
+        self.assertIn("pub fn checksum_window", norm["reference_solution"])
+        self.assertIn("test_checksum", norm["test_suite"])
+
+        if shutil.which("rustc"):
+            res = verify_task_gates_1_2_5(rec)
+            self.assertTrue(res["passed"], res)
+            self.assertEqual(res["mutation_kill_rate"], 1.0)
+
+        # Non-spec_decode tasks remain completely untouched
+        rs_prec = _sample_rust_precision_task()
+        self.assertIs(normalize_rust_spec_decode_record(rs_prec), rs_prec)
+
+    def test_extract_json_from_text_strict_false_unescaped_newlines(self) -> None:
+        raw_unescaped = '{"task_id": "t1", "code": "def f():\n    return 1\n", "ok": true}'
+        # Confirm stdlib strict json.loads rejects raw newline control char
+        with self.assertRaises(json.JSONDecodeError):
+            json.loads(raw_unescaped)
+        parsed = extract_json_from_text(raw_unescaped)
+        self.assertEqual(parsed, {"task_id": "t1", "code": "def f():\n    return 1\n", "ok": True})
+
+        # Also works when prefixed with prose and wrapped in fences
+        prefixed = 'Here is the repaired JSON:\n{"task_id": "t2", "snippet": "a\nb\tc"}'
+        parsed2 = extract_json_from_text(prefixed)
+        self.assertEqual(parsed2, {"task_id": "t2", "snippet": "a\nb\tc"})
+
+        # Non-dict JSON still rejected
+        with self.assertRaises(ValueError):
+            extract_json_from_text("[1, 2, 3]")
+
+    def test_c_mutant_compiles_without_werror_while_reference_enforces_werror(self) -> None:
+        if not (shutil.which("cc") or shutil.which("clang")):
+            self.skipTest("cc/clang not installed")
+
+        task = _sample_c_precision_task()
+        # Mutant 1 triggers -Wunused-function; Mutant 2 triggers -Wunused-parameter.
+        # Both introduce real semantic bugs and must be killed at runtime, not compile_error.
+        task["mutants"] = [
+            {
+                "id": "m1_unused_helper_wraps",
+                "bug_description": "Adds unused static helper and wraps instead of clamping",
+                "code": (
+                    "#include <stdint.h>\n"
+                    "#include <limits.h>\n"
+                    "static int unused_helper_fn(void) { return 42; }\n"
+                    "int32_t sat_add_i32(int32_t a, int32_t b) {\n"
+                    "    return (int32_t)((uint32_t)a + (uint32_t)b);\n"
+                    "}\n"
+                ),
+            },
+            {
+                "id": "m2_unused_param_ignores_b",
+                "bug_description": "Ignores second parameter b (triggers -Wunused-parameter)",
+                "code": (
+                    "#include <stdint.h>\n"
+                    "#include <limits.h>\n"
+                    "int32_t sat_add_i32(int32_t a, int32_t b) {\n"
+                    "    return a;\n"
+                    "}\n"
+                ),
+            },
+        ]
+        g2 = verify_gate2(task)
+        self.assertTrue(g2["passed"], g2)
+        self.assertEqual(g2["compile_broken_mutants"], 0)
+        self.assertEqual(g2["mutation_kill_rate"], 1.0)
+        for mres in g2["mutants"]:
+            self.assertFalse(mres["compile_error"], mres)
+            self.assertTrue(mres["killed"], mres)
+
+        # Reference solution itself MUST still fail under -Wall -Wextra -Werror when it emits a warning
+        warn_ref = (
+            "#include <stdint.h>\n"
+            "#include <limits.h>\n"
+            "static int dead_helper(void) { return 7; }\n"
+            "int32_t sat_add_i32(int32_t a, int32_t b) {\n"
+            "    int64_t sum = (int64_t)a + (int64_t)b;\n"
+            "    if (sum > INT32_MAX) return INT32_MAX;\n"
+            "    if (sum < INT32_MIN) return INT32_MIN;\n"
+            "    return (int32_t)sum;\n"
+            "}\n"
+        )
+        ok_ref, detail_ref = _run_c_task(warn_ref, task["test_suite"], 15, werror=True)
+        self.assertFalse(ok_ref)
+        self.assertTrue(detail_ref.startswith("compile_error:"), detail_ref)
+
+    def test_gate2_diagnostics_preserve_traceback_tail(self) -> None:
+        short = "AssertionError: small"
+        self.assertEqual(_truncate_diagnostic(short), short)
+
+        long_text = "HEAD_MARKER " + ("x" * 1200) + " TAIL_ERROR_SENTINEL"
+        truncated = _truncate_diagnostic(long_text)
+        self.assertLessEqual(len(truncated), 800)
+        self.assertIn("HEAD_MARKER", truncated)
+        self.assertIn("TAIL_ERROR_SENTINEL", truncated)
+        self.assertIn("\n...\n", truncated)
+
+        # Real deep Python traceback (>1000 chars) preserves final AssertionError at tail
+        deep_sol = (
+            "def dive(n):\n"
+            "    if n <= 0:\n"
+            "        raise AssertionError('EXACT_PY_TAIL_SENTINEL_991')\n"
+            "    return dive(n - 1)\n"
+        )
+        ok_py, detail_py = _run_python_single_file(deep_sol, "import solution\nsolution.dive(25)\n", 10)
+        self.assertFalse(ok_py)
+        self.assertLessEqual(len(detail_py), 800)
+        self.assertIn("EXACT_PY_TAIL_SENTINEL_991", detail_py)
+
+        # Real SQLite task wrapper also preserves tail
+        sql_test = (
+            "from solution_sql import SOLUTION_SQL\n"
+            "def layer(k):\n"
+            "    if k <= 0:\n"
+            "        raise ValueError('EXACT_SQL_TAIL_SENTINEL_772')\n"
+            "    return layer(k - 1)\n"
+            "layer(25)\n"
+        )
+        ok_sql, detail_sql = _run_sqlite_task("SELECT 1;", sql_test, 10)
+        self.assertFalse(ok_sql)
+        self.assertLessEqual(len(detail_sql), 800)
+        self.assertIn("EXACT_SQL_TAIL_SENTINEL_772", detail_sql)
+
+    def test_qwen4_tiktoken_model_loader_mock_and_optional_live(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="qc_tiktoken_") as td:
+            tdir = Path(td)
+            # Build a minimal valid byte-level tiktoken.model (256 byte tokens + 1 merge)
+            lines = []
+            for b in range(256):
+                lines.append(f"{base64.b64encode(bytes([b])).decode('ascii')} {b}")
+            lines.append(f"{base64.b64encode(b'hello').decode('ascii')} 256")
+            (tdir / "tiktoken.model").write_text("\n".join(lines) + "\n", encoding="utf-8")
+            (tdir / "tokenizer_config.json").write_text(
+                json.dumps(
+                    {
+                        "pretokenize_regex": r"\w+|\s+|[^\s\w]+",
+                        "added_tokens_decoder": {
+                            "257": {"content": "<|endoftext|>", "special": True},
+                            "258": {"content": "<|im_end|>", "special": True},
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            # Test with a fake tiktoken module so this always passes even in stdlib-only Python
+            captured: dict[str, Any] = {}
+
+            class _FakeEncoding:
+                def __init__(self, *, name: str, pat_str: str, mergeable_ranks: dict[bytes, int], special_tokens: dict[str, int]) -> None:
+                    captured["name"] = name
+                    captured["pat_str"] = pat_str
+                    captured["mergeable_ranks"] = mergeable_ranks
+                    captured["special_tokens"] = special_tokens
+                    self.n_vocab = len(mergeable_ranks) + len(special_tokens)
+                    self._inv = {v: k for k, v in mergeable_ranks.items()}
+                    self._inv_sp = {v: k for k, v in special_tokens.items()}
+
+                def encode(self, text: str, *, allowed_special: Any = None) -> list[int]:
+                    captured["allowed_special"] = allowed_special
+                    if text in captured["special_tokens"]:
+                        return [captured["special_tokens"][text]]
+                    return list(text.encode("utf-8"))
+
+                def decode(self, ids: list[int]) -> str:
+                    out_parts: list[str] = []
+                    for tid in ids:
+                        if tid in self._inv_sp:
+                            out_parts.append(self._inv_sp[tid])
+                        else:
+                            out_parts.append(self._inv[tid].decode("utf-8"))
+                    return "".join(out_parts)
+
+            fake_mod = types.ModuleType("tiktoken")
+            fake_mod.Encoding = _FakeEncoding  # type: ignore[attr-defined]
+            with mock.patch.dict(sys.modules, {"tiktoken": fake_mod}):
+                tc_mock = TokenCounter(tdir)
+                self.assertEqual(tc_mock.tokenizer_name, "qwen4_tiktoken")
+                self.assertTrue(tc_mock.is_exact_qwen4)
+                self.assertEqual(tc_mock.vocab_size, 259)
+                self.assertEqual(captured["pat_str"], r"\w+|\s+|[^\s\w]+")
+                self.assertEqual(captured["special_tokens"]["<|endoftext|>"], 257)
+                self.assertEqual(captured["special_tokens"]["<|im_end|>"], 258)
+                ids = tc_mock.encode("abc")
+                self.assertEqual(captured["allowed_special"], "all")
+                self.assertEqual(tc_mock.decode(ids), "abc")
+                self.assertEqual(tc_mock.encode("<|im_end|>"), [258])
+
+        # Live integration test when tiktoken and local Qwen4 model files are present
+        qwen4_dir = Path("/Users/nodelike/.omlx/models/mlx-community/Qwen4-35B-A3B-oQ3e-mtp")
+        try:
+            import tiktoken  # type: ignore  # noqa: F401
+
+            has_tiktoken = True
+        except ImportError:
+            has_tiktoken = False
+
+        if has_tiktoken and (qwen4_dir / "tiktoken.model").is_file():
+            tc_live = TokenCounter(qwen4_dir)
+            self.assertEqual(tc_live.tokenizer_name, "qwen4_tiktoken")
+            self.assertTrue(tc_live.is_exact_qwen4)
+            self.assertEqual(tc_live.vocab_size, 248320)
+            sample = "pub fn round_half_even(a: i64, b: i64) -> i64 { a / b }\n<|im_end|>"
+            encoded = tc_live.encode(sample)
+            self.assertGreater(len(encoded), 5)
+            self.assertEqual(tc_live.decode(encoded), sample)
+            self.assertEqual(tc_live.encode("<|endoftext|>"), [248044])
+            self.assertEqual(tc_live.encode("<|im_end|>"), [248046])
 
 
 if __name__ == "__main__":

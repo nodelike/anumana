@@ -693,20 +693,29 @@ def _slice_balanced_json_object(text: str) -> str | None:
     return None
 
 
+def _loads_json_dict(candidate: str) -> dict[str, Any] | None:
+    """Parse candidate as a JSON object dict, retrying with strict=False on JSONDecodeError."""
+    try:
+        obj = json.loads(candidate)
+    except json.JSONDecodeError:
+        try:
+            obj = json.loads(candidate, strict=False)
+        except json.JSONDecodeError:
+            return None
+    return obj if isinstance(obj, dict) else None
+
+
 def extract_json_from_text(text: str) -> dict[str, Any]:
     """Parse a JSON object from model text, stripping outer fences greedily and handling embedded backticks."""
     cleaned = _strip_outer_markdown_fence(text)
     if cleaned.startswith("{"):
-        try:
-            obj = json.loads(cleaned)
-            if isinstance(obj, dict):
-                return obj
-        except ValueError:
-            pass
+        obj = _loads_json_dict(cleaned)
+        if obj is not None:
+            return obj
     sliced = _slice_balanced_json_object(cleaned)
     if sliced is not None:
-        obj = json.loads(sliced)
-        if isinstance(obj, dict):
+        obj = _loads_json_dict(sliced)
+        if obj is not None:
             return obj
     raise ValueError("No valid JSON object found in model output")
 

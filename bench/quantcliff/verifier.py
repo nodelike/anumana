@@ -33,6 +33,7 @@ from .schemas import (
     apply_mutant_patches,
     check_eval_only_compliance,
     check_no_em_dash,
+    normalize_rust_spec_decode_record,
     validate_task_record,
 )
 
@@ -300,6 +301,7 @@ def _check_sqlite_syntax(sql_text: str, label: str) -> list[str]:
 
 def verify_gate1(record: dict[str, Any]) -> dict[str, Any]:
     """Gate 1: Strict schema, eval-only compliance, and language syntax/compile validation."""
+    record = normalize_rust_spec_decode_record(record)
     errors = validate_task_record(record)
     compiler_checked = False
     if errors:
@@ -399,6 +401,18 @@ def verify_gate1(record: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def _truncate_diagnostic(text: str, *, max_chars: int = 800, head_chars: int = 150) -> str:
+    """Keep full diagnostic up to max_chars, or head + tail so tracebacks retain the final error."""
+    cleaned = text.strip()
+    if len(cleaned) <= max_chars:
+        return cleaned
+    marker = "\n...\n"
+    if head_chars <= 0 or head_chars + len(marker) >= max_chars:
+        return cleaned[-max_chars:]
+    tail_chars = max_chars - head_chars - len(marker)
+    return cleaned[:head_chars].rstrip() + marker + cleaned[-tail_chars:].lstrip()
+
+
 def _run_python_wrapper(tdir: Path, test_suite: str, timeout_s: int) -> tuple[bool, str]:
     suite_file = tdir / "_qc_test_suite.py"
     runner_file = tdir / "_qc_runner.py"
@@ -413,7 +427,7 @@ def _run_python_wrapper(tdir: Path, test_suite: str, timeout_s: int) -> tuple[bo
         timeout_s=timeout_s,
         use_sandbox_exec=True,
     )
-    detail = (err or out or f"rc={rc}").strip()[:400]
+    detail = _truncate_diagnostic(err.strip() or out.strip() or f"rc={rc}")
     return ok, detail
 
 
@@ -468,14 +482,14 @@ def _run_rust_repo(
             use_sandbox_exec=False,
         )
         if not ok_c:
-            return False, f"compile_error: {err_c.strip()[:300]}"
+            return False, f"compile_error: {_truncate_diagnostic(err_c)}"
         ok_r, rc, out, err = _run_subprocess(
             [str(bin_path)],
             cwd=tdir,
             timeout_s=timeout_s,
             use_sandbox_exec=True,
         )
-        detail = (err or out or f"rc={rc}").strip()[:400]
+        detail = _truncate_diagnostic(err.strip() or out.strip() or f"rc={rc}")
         return ok_r, detail
 
 
@@ -503,18 +517,24 @@ def _run_rust_task(solution_code: str, test_suite: str, timeout_s: int) -> tuple
             use_sandbox_exec=False,
         )
         if not ok_c:
-            return False, f"compile_error: {err_c.strip()[:300]}"
+            return False, f"compile_error: {_truncate_diagnostic(err_c)}"
         ok_r, rc, out, err = _run_subprocess(
             [str(bin_path)],
             cwd=tdir,
             timeout_s=timeout_s,
             use_sandbox_exec=True,
         )
-        detail = (err or out or f"rc={rc}").strip()[:400]
+        detail = _truncate_diagnostic(err.strip() or out.strip() or f"rc={rc}")
         return ok_r, detail
 
 
-def _run_c_task(solution_code: str, test_suite: str, timeout_s: int) -> tuple[bool, str]:
+def _run_c_task(
+    solution_code: str,
+    test_suite: str,
+    timeout_s: int,
+    *,
+    werror: bool = True,
+) -> tuple[bool, str]:
     cc = shutil.which("cc") or shutil.which("clang")
     if not cc:
         return False, "compile_error: cc compiler not installed"
@@ -524,21 +544,25 @@ def _run_c_task(solution_code: str, test_suite: str, timeout_s: int) -> tuple[bo
         src = tdir / "main.c"
         bin_path = tdir / "test_bin"
         src.write_text(combined, encoding="utf-8")
+        compile_cmd = [cc, "-std=c11", "-O2", "-Wall", "-Wextra"]
+        if werror:
+            compile_cmd.append("-Werror")
+        compile_cmd.extend([str(src), "-lm", "-lpthread", "-o", str(bin_path)])
         ok_c, _, _, err_c = _run_subprocess(
-            [cc, "-std=c11", "-O2", "-Wall", "-Werror", str(src), "-lm", "-lpthread", "-o", str(bin_path)],
+            compile_cmd,
             cwd=tdir,
             timeout_s=timeout_s,
             use_sandbox_exec=False,
         )
         if not ok_c:
-            return False, f"compile_error: {err_c.strip()[:300]}"
+            return False, f"compile_error: {_truncate_diagnostic(err_c)}"
         ok_r, rc, out, err = _run_subprocess(
             [str(bin_path)],
             cwd=tdir,
             timeout_s=timeout_s,
             use_sandbox_exec=True,
         )
-        detail = (err or out or f"rc={rc}").strip()[:400]
+        detail = _truncate_diagnostic(err.strip() or out.strip() or f"rc={rc}")
         return ok_r, detail
 
 
@@ -964,6 +988,7 @@ def verify_gate2(
     compiled_timeout_s: int = DEFAULT_COMPILED_TIMEOUT_S,
 ) -> dict[str, Any]:
     """Gate 2: Sandbox execution + semantic mutation kill verification (mutation_kill_rate == 1.0)."""
+    record = normalize_rust_spec_decode_record(record)
     pillar = str(record.get("pillar") or "")
 
     if pillar == "tool_recovery":
@@ -1054,7 +1079,7 @@ def verify_gate2(
             "mutants": mutant_results,
         }
 
-    def _exec_candidate(code: str) -> tuple[bool, str]:
+    def _exec_candidate(code: str, *, is_mutant: bool = False) -> tuple[bool, str]:
         if lang == "python":
             return _run_python_single_file(code, test_suite, python_timeout_s)
         if lang == "sqlite":
@@ -1062,16 +1087,16 @@ def verify_gate2(
         if lang == "rust":
             return _run_rust_task(code, test_suite, compiled_timeout_s)
         if lang == "c":
-            return _run_c_task(code, test_suite, compiled_timeout_s)
+            return _run_c_task(code, test_suite, compiled_timeout_s, werror=not is_mutant)
         return False, f"unsupported language {lang!r}"
 
     ref_code = record["reference_solution"]
     if isinstance(ref_code, dict):
         ref_code = "\n".join(ref_code.values())
 
-    ref_ok, ref_detail = _exec_candidate(str(ref_code))
+    ref_ok, ref_detail = _exec_candidate(str(ref_code), is_mutant=False)
     noop_code = "SELECT 1;" if lang == "sqlite" else ""
-    noop_ok, _ = _exec_candidate(noop_code)
+    noop_ok, _ = _exec_candidate(noop_code, is_mutant=False)
     noop_failed = not noop_ok
 
     mutant_results = []
@@ -1090,7 +1115,7 @@ def verify_gate2(
                 }
             )
             continue
-        m_ok, m_detail = _exec_candidate(m_code)
+        m_ok, m_detail = _exec_candidate(m_code, is_mutant=True)
         is_compile_err = m_detail.startswith("compile_error:")
         if is_compile_err:
             compile_broken_mutants += 1
@@ -1371,6 +1396,7 @@ def verify_task_gates_1_2_5(
     compiled_timeout_s: int = DEFAULT_COMPILED_TIMEOUT_S,
 ) -> dict[str, Any]:
     """Run Gates 1, 2, and 5 sequentially on a single task record."""
+    record = normalize_rust_spec_decode_record(record)
     g1 = verify_gate1(record)
     if not g1["passed"]:
         return {

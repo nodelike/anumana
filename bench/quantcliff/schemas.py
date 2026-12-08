@@ -44,6 +44,322 @@ VALID_JSON_SCHEMA_TYPES = ("object", "array", "string", "integer", "number", "bo
 TOOL_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$")
 SAFE_REL_PATH_RE = re.compile(r"^[a-zA-Z0-9_./-]+$")
 
+_RUST_CFG_TEST_ATTR_RE = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]")
+_RUST_MOD_HEADER_RE = re.compile(r"(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+[A-Za-z_][A-Za-z0-9_]*\s*\{")
+_RUST_FN_HEADER_RE = re.compile(
+    r"(?:pub(?:\s*\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?(?:const\s+)?fn\s+[A-Za-z_][A-Za-z0-9_]*"
+)
+
+
+def _skip_rust_ws_and_comments(code: str, pos: int) -> int:
+    """Advance past Rust whitespace, // line comments, and nested /* ... */ block comments."""
+    n = len(code)
+    while pos < n:
+        ch = code[pos]
+        if ch.isspace():
+            pos += 1
+            continue
+        if ch == "/" and pos + 1 < n and code[pos + 1] == "/":
+            nl = code.find("\n", pos + 2)
+            pos = n if nl == -1 else nl + 1
+            continue
+        if ch == "/" and pos + 1 < n and code[pos + 1] == "*":
+            depth = 1
+            pos += 2
+            while pos < n and depth > 0:
+                if code[pos] == "/" and pos + 1 < n and code[pos + 1] == "*":
+                    depth += 1
+                    pos += 2
+                elif code[pos] == "*" and pos + 1 < n and code[pos + 1] == "/":
+                    depth -= 1
+                    pos += 2
+                else:
+                    pos += 1
+            continue
+        break
+    return pos
+
+
+def _advance_rust_non_code(code: str, pos: int) -> int:
+    """If pos starts a Rust comment, string, raw string, or char literal, return index after it; else pos."""
+    n = len(code)
+    if pos >= n:
+        return pos
+    ch = code[pos]
+
+    # Line comment
+    if ch == "/" and pos + 1 < n and code[pos + 1] == "/":
+        nl = code.find("\n", pos + 2)
+        return n if nl == -1 else nl + 1
+
+    # Nested block comment
+    if ch == "/" and pos + 1 < n and code[pos + 1] == "*":
+        depth = 1
+        cur = pos + 2
+        while cur < n and depth > 0:
+            if code[cur] == "/" and cur + 1 < n and code[cur + 1] == "*":
+                depth += 1
+                cur += 2
+            elif code[cur] == "*" and cur + 1 < n and code[cur + 1] == "/":
+                depth -= 1
+                cur += 2
+            else:
+                cur += 1
+        return cur
+
+    prev_is_ident = pos > 0 and (code[pos - 1].isalnum() or code[pos - 1] == "_")
+
+    # Raw string literals: r"...", r#"..."#, br#"..."#, cr#"..."#
+    if not prev_is_ident and (
+        ch == "r" or (ch in ("b", "c") and pos + 1 < n and code[pos + 1] == "r")
+    ):
+        q = pos + (1 if ch == "r" else 2)
+        hashes = 0
+        while q + hashes < n and code[q + hashes] == "#":
+            hashes += 1
+        if q + hashes < n and code[q + hashes] == '"':
+            delim = '"' + ("#" * hashes)
+            end = code.find(delim, q + hashes + 1)
+            return n if end == -1 else end + len(delim)
+
+    # Normal, byte, or C string literals: "...", b"...", c"..."
+    if ch == '"' or (not prev_is_ident and ch in ("b", "c") and pos + 1 < n and code[pos + 1] == '"'):
+        cur = pos + (1 if ch == '"' else 2)
+        while cur < n:
+            if code[cur] == "\\":
+                cur += 2
+            elif code[cur] == '"':
+                return cur + 1
+            else:
+                cur += 1
+        return n
+
+    # Char or byte-char literals (avoiding Rust lifetimes like 'a or 'static)
+    if ch == "'" or (not prev_is_ident and ch == "b" and pos + 1 < n and code[pos + 1] == "'"):
+        s = pos + (1 if ch == "'" else 2)
+        if s < n and code[s] == "\\":
+            cur = s + 2
+            limit = min(n, s + 16)
+            while cur < limit and code[cur] != "\n":
+                if code[cur] == "'":
+                    return cur + 1
+                cur += 1
+        elif s + 1 < n and code[s] not in ("\n", "'") and code[s + 1] == "'":
+            return s + 2
+
+    return pos
+
+
+def _scan_rust_balanced(code: str, open_pos: int, open_ch: str, close_ch: str) -> int | None:
+    """Scan from open_pos (pointing at open_ch) to the index right after the matching close_ch."""
+    n = len(code)
+    if open_pos >= n or code[open_pos] != open_ch:
+        return None
+    depth = 0
+    pos = open_pos
+    while pos < n:
+        nxt = _advance_rust_non_code(code, pos)
+        if nxt != pos:
+            pos = nxt
+            continue
+        ch = code[pos]
+        if ch == open_ch:
+            depth += 1
+        elif ch == close_ch:
+            depth -= 1
+            if depth == 0:
+                return pos + 1
+        pos += 1
+    return None
+
+
+def _find_rust_cfg_test_blocks(code: str) -> list[tuple[int, int]]:
+    """Return top-level (start, end) character spans of #[cfg(test)] mod/fn blocks in Rust code."""
+    n = len(code)
+    blocks: list[tuple[int, int]] = []
+    pos = 0
+    brace_depth = 0
+
+    while pos < n:
+        nxt = _advance_rust_non_code(code, pos)
+        if nxt != pos:
+            pos = nxt
+            continue
+
+        ch = code[pos]
+        if brace_depth == 0 and ch == "#" and pos + 1 < n and code[pos + 1] == "[":
+            # Scan a contiguous run of top-level outer attributes #[...]
+            attr_start = pos
+            # Include leading indentation on the same line if only spaces/tabs precede it
+            line_start = code.rfind("\n", 0, attr_start) + 1
+            if code[line_start:attr_start].strip(" \t") == "":
+                attr_start = line_start
+
+            cur = pos
+            has_cfg_test = False
+            while cur < n and code[cur] == "#" and cur + 1 < n and code[cur + 1] == "[":
+                bracket_end = _scan_rust_balanced(code, cur + 1, "[", "]")
+                if bracket_end is None:
+                    break
+                attr_text = code[cur:bracket_end]
+                if _RUST_CFG_TEST_ATTR_RE.fullmatch(attr_text):
+                    has_cfg_test = True
+                cur = _skip_rust_ws_and_comments(code, bracket_end)
+
+            if has_cfg_test:
+                open_brace: int | None = None
+                m_mod = _RUST_MOD_HEADER_RE.match(code, cur)
+                if m_mod:
+                    open_brace = m_mod.end() - 1
+                else:
+                    m_fn = _RUST_FN_HEADER_RE.match(code, cur)
+                    if m_fn:
+                        scan = m_fn.end()
+                        while scan < n:
+                            n2 = _advance_rust_non_code(code, scan)
+                            if n2 != scan:
+                                scan = n2
+                                continue
+                            if code[scan] == "{":
+                                open_brace = scan
+                                break
+                            if code[scan] == ";":
+                                break
+                            scan += 1
+
+                if open_brace is not None:
+                    block_end = _scan_rust_balanced(code, open_brace, "{", "}")
+                    if block_end is not None:
+                        blocks.append((attr_start, block_end))
+                        pos = block_end
+                        continue
+
+            pos = cur if cur > pos else pos + 1
+            continue
+
+        if ch == "{":
+            brace_depth += 1
+        elif ch == "}":
+            brace_depth = max(0, brace_depth - 1)
+        pos += 1
+
+    return blocks
+
+
+def _strip_rust_spans(code: str, spans: list[tuple[int, int]]) -> str:
+    """Remove non-overlapping character spans from Rust code while preserving non-test lines verbatim."""
+    if not spans:
+        return code
+    parts: list[str] = []
+    cursor = 0
+    n = len(code)
+    for start, end in spans:
+        parts.append(code[cursor:start])
+        # Consume a single trailing newline directly following the removed block
+        if end < n and code[end] == "\r":
+            end += 1
+        if end < n and code[end] == "\n":
+            end += 1
+        cursor = end
+    parts.append(code[cursor:])
+    joined = "".join(parts).rstrip()
+    return (joined + "\n") if joined else ""
+
+
+def strip_rust_cfg_test_blocks(code: str) -> str:
+    """Strip all top-level #[cfg(test)] mod/fn blocks from a Rust source string."""
+    blocks = _find_rust_cfg_test_blocks(code)
+    if not blocks:
+        return code
+    stripped = _strip_rust_spans(code, blocks)
+    return stripped if stripped.strip() else code
+
+
+def normalize_rust_spec_decode_record(record: dict[str, Any]) -> dict[str, Any]:
+    """Normalize Rust spec_decode_suite records containing inline #[cfg(test)] blocks.
+
+    1. If test_suite is empty/whitespace and reference_solution ends with trailing #[cfg(test)]
+       block(s), extract the trailing test block(s) into test_suite and remove them from
+       reference_solution while keeping all non-test code (and mutant patch targets) intact.
+    2. If test_suite is non-empty and reference_solution (or direct-code mutants) also embeds
+       #[cfg(test)] block(s), strip the duplicate #[cfg(test)] block(s) cleanly so appending
+       test_suite does not trigger E0428 duplicate module/test definitions.
+    """
+    if not isinstance(record, dict):
+        return record
+    if record.get("pillar") != "spec_decode_suite" or record.get("language") != "rust":
+        return record
+    ref = record.get("reference_solution")
+    if not isinstance(ref, str) or not ref.strip():
+        return record
+
+    raw_ts = record.get("test_suite")
+    ts_str = raw_ts if isinstance(raw_ts, str) else ""
+    has_test_suite = bool(ts_str.strip())
+
+    ref_blocks = _find_rust_cfg_test_blocks(ref)
+    new_ref = ref
+    new_ts = ts_str
+    changed = False
+
+    if not has_test_suite:
+        if ref_blocks:
+            # Verify the last #[cfg(test)] block is trailing (only whitespace/comments after it)
+            after_last = ref[ref_blocks[-1][1] :]
+            if _skip_rust_ws_and_comments(after_last, 0) == len(after_last):
+                first_tail_idx = len(ref_blocks) - 1
+                while first_tail_idx > 0:
+                    gap = ref[ref_blocks[first_tail_idx - 1][1] : ref_blocks[first_tail_idx][0]]
+                    if _skip_rust_ws_and_comments(gap, 0) == len(gap):
+                        first_tail_idx -= 1
+                    else:
+                        break
+                tail_start = ref_blocks[first_tail_idx][0]
+                prefix = ref[:tail_start]
+                extracted = ref[tail_start:].strip()
+                if prefix.strip() and extracted:
+                    new_ref = prefix.rstrip() + "\n"
+                    new_ts = extracted + "\n"
+                    has_test_suite = True
+                    changed = True
+    else:
+        if ref_blocks:
+            stripped_ref = _strip_rust_spans(ref, ref_blocks)
+            if stripped_ref.strip():
+                new_ref = stripped_ref
+                changed = True
+
+    # Also strip duplicate inline #[cfg(test)] blocks from any direct-code mutants
+    new_mutants: list[Any] | None = None
+    if has_test_suite and isinstance(record.get("mutants"), list):
+        mutants_changed = False
+        copied_mutants: list[Any] = []
+        for m in record["mutants"]:
+            if isinstance(m, dict) and isinstance(m.get("code"), str) and m["code"].strip():
+                m_blocks = _find_rust_cfg_test_blocks(m["code"])
+                if m_blocks:
+                    cleaned_m = _strip_rust_spans(m["code"], m_blocks)
+                    if cleaned_m.strip():
+                        m_copy = dict(m)
+                        m_copy["code"] = cleaned_m
+                        copied_mutants.append(m_copy)
+                        mutants_changed = True
+                        continue
+            copied_mutants.append(m)
+        if mutants_changed:
+            new_mutants = copied_mutants
+            changed = True
+
+    if not changed:
+        return record
+
+    out = dict(record)
+    out["reference_solution"] = new_ref
+    out["test_suite"] = new_ts
+    if new_mutants is not None:
+        out["mutants"] = new_mutants
+    return out
+
 
 @dataclass(frozen=True)
 class ParquetFieldSpec:
