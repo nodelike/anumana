@@ -986,10 +986,9 @@ def submit_wave(
         chunk_est = estimate_requests_cost(list(zip(chunk["requests"], chunk["metas"])))
         chunks_to_submit.append((chunk, float(chunk_est["total_projected_usd"])))
 
-    # Cumulative cross-wave budget guard: committed + new_chunks_projected <= effective global ceiling
+    # Cumulative cross-wave budget guard: committed + new_chunks_projected <= global ceiling
     committed_usd = active_ledger.total_committed_usd()
     new_projected_usd = round(sum(cost for _, cost in chunks_to_submit), 4)
-    effective_global_cap = max(global_max_usd, ceiling) if wave != "wave0-smoke" else min(global_max_usd, max(ceiling, committed_usd + ceiling))
     # Enforce both global_max_usd ($192 default) and single-wave ceiling
     if committed_usd + new_projected_usd > global_max_usd:
         raise BudgetExceededError(
@@ -1001,7 +1000,6 @@ def submit_wave(
         raise BudgetExceededError(
             f"New chunks projected spend ${new_projected_usd:.4f} exceeds wave ceiling ${ceiling:.2f}."
         )
-    _ = effective_global_cap
 
     for chunk, chunk_cost in chunks_to_submit:
         # Write 'submitting' intent BEFORE POST so crash/timeout cannot silently double-bill

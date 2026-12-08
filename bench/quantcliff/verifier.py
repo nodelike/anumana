@@ -571,7 +571,7 @@ def validate_args_against_schema(args: Any, schema: dict[str, Any], path: str = 
 
     if "const" in schema:
         expected_const = schema["const"]
-        if type(args) is bool != (type(expected_const) is bool) or args != expected_const:
+        if (type(args) is bool) != (type(expected_const) is bool) or args != expected_const:
             errors.append(f"{path}: value {args!r} != const {expected_const!r}")
 
     if "enum" in schema:
