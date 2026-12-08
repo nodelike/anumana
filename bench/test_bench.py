@@ -2,17 +2,27 @@
 """Unit and integration tests for benchnode scripts (stdlib unittest only)."""
 
 import copy
+import fcntl
 import hashlib
 import http.server
 import io
 import json
+import os
+import pty
 import re
+import select
 import shutil
+import signal
+import struct
+import subprocess
 import sys
 import tempfile
+import termios
 import threading
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 BENCH_DIR = Path(__file__).resolve().parent
 ROOT_DIR = BENCH_DIR.parent
@@ -542,12 +552,16 @@ class MockStreamState:
         fail_status: int | None = None,
         fail_body: str = "",
         emit_usage: bool = True,
+        chunk_delay_s: float = 0.0,
+        repeat_content: int = 1,
     ):
         self.enable_stats = enable_stats
         self.stats_gib = stats_gib
         self.fail_status = fail_status
         self.fail_body = fail_body
         self.emit_usage = emit_usage
+        self.chunk_delay_s = chunk_delay_s
+        self.repeat_content = repeat_content
         self.auth_headers: list[str | None] = []
         self.stats_auth_headers: list[str | None] = []
         self.chat_payloads: list[dict] = []
@@ -643,9 +657,10 @@ def start_mock_stream_server(state: MockStreamState) -> tuple[http.server.Thread
                 {"choices": [{"delta": {"reasoning_content": " with Acquire ordering."}}]},
             ]
             # Split content into small uneven chunks to stress incremental fence/token boundaries
+            content_body = rust_code * max(1, state.repeat_content)
             step = 7
-            for i in range(0, len(rust_code), step):
-                events.append({"choices": [{"delta": {"content": rust_code[i : i + step]}}]})
+            for i in range(0, len(content_body), step):
+                events.append({"choices": [{"delta": {"content": content_body[i : i + step]}}]})
             events.append({"choices": [{"delta": {}, "finish_reason": "stop"}]})
             if state.emit_usage:
                 events.append(
@@ -661,10 +676,18 @@ def start_mock_stream_server(state: MockStreamState) -> tuple[http.server.Thread
                     }
                 )
             for evt in events:
-                self.wfile.write(f"data: {json.dumps(evt)}\n\n".encode("utf-8"))
+                try:
+                    self.wfile.write(f"data: {json.dumps(evt)}\n\n".encode("utf-8"))
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    return
+                if state.chunk_delay_s > 0:
+                    time.sleep(state.chunk_delay_s)
+            try:
+                self.wfile.write(b"data: [DONE]\n\n")
                 self.wfile.flush()
-            self.wfile.write(b"data: [DONE]\n\n")
-            self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                return
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     port = server.server_address[1]
@@ -851,6 +874,458 @@ class StreamCLITests(unittest.TestCase):
         self.assertIn(f"{bench_stream.C_PINK}add", rendered)
         self.assertIn(f"{bench_stream.C_GOLD}int", rendered)
         self.assertIn(f"{bench_stream.C_GOLD}42", rendered)
+
+    def test_pinned_status_decstbm_zero_flicker_and_teardown(self) -> None:
+        class FakeTTY(io.StringIO):
+            def isatty(self) -> bool:
+                return True
+
+        state = MockStreamState(enable_stats=True, stats_gib=18.2, chunk_delay_s=0.002)
+        server, base_url, _ = start_mock_stream_server(state)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+
+        out = FakeTTY()
+        err = io.StringIO()
+        with mock.patch("shutil.get_terminal_size", return_value=os.terminal_size((122, 26))):
+            rc = bench_stream.main(
+                ["--model", "qwen4", "--base-url", base_url, "Write a spinlock"],
+                out_stream=out,
+                err_stream=err,
+                env={},
+            )
+        self.assertEqual(rc, 0, err.getvalue())
+        raw = out.getvalue()
+
+        # Setup reserves bottom row with DECSTBM 1..25 preserving cursor via \n\x1b[1A + DECSC/DECRC
+        setup_seq = f"{bench_stream.SYNC_START}\n\x1b[1A\x1b7\x1b[1;25r\x1b8{bench_stream.SYNC_END}"
+        self.assertIn(setup_seq, raw)
+
+        # Teardown restores full scroll region, clears row 26, and restores cursor before final summary
+        teardown_seq = f"{bench_stream.SYNC_START}\x1b7\x1b[r\x1b[26;1H{bench_stream.RESET}\x1b[2K\x1b8{bench_stream.SYNC_END}"
+        self.assertIn(teardown_seq, raw)
+        setup_idx = raw.index(setup_seq)
+        teardown_idx = raw.index(teardown_seq)
+        summary_idx = raw.index("✓")
+        self.assertLess(setup_idx, teardown_idx)
+        self.assertLess(teardown_idx, summary_idx)
+
+        # During token streaming (between setup and teardown):
+        # zero clear-below (\x1b[J), zero erase-line (\x1b[2K), zero reverse-index (\x1bM)
+        mid = raw[setup_idx + len(setup_seq) : teardown_idx]
+        self.assertNotIn("\x1b[J", mid)
+        self.assertNotIn("\x1b[0J", mid)
+        self.assertNotIn("\x1b[2K", mid)
+        self.assertNotIn("\x1bM", mid)
+
+        # Every pinned status update is enclosed inside DEC Mode 2026 sync (\x1b[?2026h ... \x1b[?2026l)
+        sync_blocks = re.findall(r"\x1b\[\?2026h.*?\x1b\[\?2026l", mid, flags=re.DOTALL)
+        self.assertGreaterEqual(len(sync_blocks), 3)  # prefill + thinking + generating
+        for blk in sync_blocks:
+            self.assertIn("\x1b7\x1b[26;1H", blk)
+            self.assertIn("\x1b[K", blk)
+            self.assertIn("\x1b8", blk)
+            # Visible width on row 26 must stay <= cols - 1 (121) so it never wraps
+            inner = blk.split("\x1b[26;1H", 1)[1].split("\x1b[K", 1)[0]
+            self.assertLessEqual(bench_stream.visible_len(inner), 121)
+
+        # Removing synchronized status bar updates leaves zero stray cursor-move or erase escapes
+        token_stream_only = re.sub(r"\x1b\[\?2026h.*?\x1b\[\?2026l", "", mid, flags=re.DOTALL)
+        self.assertNotIn("\x1b[26;1H", token_stream_only)
+        self.assertNotIn("\x1b[K", token_stream_only)
+        self.assertNotIn("\x1b[2K", token_stream_only)
+        self.assertNotIn("\x1b[J", token_stream_only)
+        self.assertIn("Plan: use AtomicBool", bench_stream.ANSI_RE.sub("", token_stream_only))
+        self.assertIn("Done.", bench_stream.ANSI_RE.sub("", token_stream_only))
+
+        # Status bar reflects phase transitions (prefill -> thinking -> generating)
+        joined_sync = "\n".join(bench_stream.ANSI_RE.sub("", b) for b in sync_blocks)
+        self.assertIn("prefill", joined_sync)
+        self.assertIn("thinking", joined_sync)
+        self.assertIn("generating", joined_sync)
+
+        # --no-status and tiny terminal (< 4 rows) both disable DECSTBM cleanly
+        for extra_args, term_sz in (
+            (["--no-status"], os.terminal_size((122, 26))),
+            ([], os.terminal_size((80, 3))),
+        ):
+            out2 = FakeTTY()
+            err2 = io.StringIO()
+            with mock.patch("shutil.get_terminal_size", return_value=term_sz):
+                rc2 = bench_stream.main(
+                    ["--model", "qwen4", "--base-url", base_url, *extra_args, "hi"],
+                    out_stream=out2,
+                    err_stream=err2,
+                    env={},
+                )
+            self.assertEqual(rc2, 0, err2.getvalue())
+            self.assertNotIn("\x1b[1;", out2.getvalue())
+            self.assertNotIn("\x1b[?2026h", out2.getvalue())
+
+    def test_pinned_status_restores_scroll_region_on_error_interrupt_and_sigterm(self) -> None:
+        class FakeTTY(io.StringIO):
+            def isatty(self) -> bool:
+                return True
+
+        # Case 1: HTTP 500 error restores DECSTBM cleanly
+        err_state = MockStreamState(fail_status=500, fail_body="upstream boom")
+        server, base_url, _ = start_mock_stream_server(err_state)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+
+        out = FakeTTY()
+        err = io.StringIO()
+        with mock.patch("shutil.get_terminal_size", return_value=os.terminal_size((100, 24))):
+            rc = bench_stream.main(
+                ["--base-url", base_url, "hi"],
+                out_stream=out,
+                err_stream=err,
+                env={},
+            )
+        self.assertEqual(rc, 1)
+        raw = out.getvalue()
+        self.assertIn("\x1b[1;23r", raw)
+        self.assertIn(f"\x1b[r\x1b[24;1H{bench_stream.RESET}\x1b[2K\x1b8", raw)
+
+        # Case 2: KeyboardInterrupt mid-stream restores DECSTBM and prints summary cleanly
+        ok_state = MockStreamState(enable_stats=False, chunk_delay_s=0.002)
+        server2, base_url2, _ = start_mock_stream_server(ok_state)
+        self.addCleanup(server2.shutdown)
+        self.addCleanup(server2.server_close)
+
+        class InterruptAfterThreeChunksTTY(FakeTTY):
+            def __init__(self) -> None:
+                super().__init__()
+                self._content_writes = 0
+
+            def write(self, s: str) -> int:
+                n = super().write(s)
+                if "SpinLock" in s and self._content_writes == 0:
+                    self._content_writes += 1
+                    raise KeyboardInterrupt()
+                return n
+
+        out_int = InterruptAfterThreeChunksTTY()
+        err_int = io.StringIO()
+        with mock.patch("shutil.get_terminal_size", return_value=os.terminal_size((100, 24))):
+            rc_int = bench_stream.main(
+                ["--base-url", base_url2, "--no-stats", "hi"],
+                out_stream=out_int,
+                err_stream=err_int,
+                env={},
+            )
+        self.assertEqual(rc_int, 130)
+        raw_int = out_int.getvalue()
+        self.assertIn("\x1b[1;23r", raw_int)
+        self.assertIn(f"\x1b[r\x1b[24;1H{bench_stream.RESET}\x1b[2K\x1b8", raw_int)
+        self.assertIn("✓", raw_int)
+        self.assertIn("Interrupted.", err_int.getvalue())
+
+        # Case 3: SIGTERM mid-stream triggers clean teardown (scroll region restored, exit 143)
+        slow_state = MockStreamState(enable_stats=False, chunk_delay_s=0.02)
+        server3, base_url3, _ = start_mock_stream_server(slow_state)
+        self.addCleanup(server3.shutdown)
+        self.addCleanup(server3.server_close)
+
+        class SigtermAfterFirstTokenTTY(FakeTTY):
+            def __init__(self) -> None:
+                super().__init__()
+                self._sent = False
+
+            def write(self, s: str) -> int:
+                n = super().write(s)
+                if not self._sent and "AtomicBool" in s:
+                    self._sent = True
+                    os.kill(os.getpid(), signal.SIGTERM)
+                return n
+
+        out_term = SigtermAfterFirstTokenTTY()
+        err_term = io.StringIO()
+        with mock.patch("shutil.get_terminal_size", return_value=os.terminal_size((100, 24))):
+            rc_term = bench_stream.main(
+                ["--base-url", base_url3, "--no-stats", "hi"],
+                out_stream=out_term,
+                err_stream=err_term,
+                env={},
+            )
+        self.assertEqual(rc_term, 143)
+        raw_term = out_term.getvalue()
+        self.assertIn("\x1b[1;23r", raw_term)
+        self.assertIn(f"\x1b[r\x1b[24;1H{bench_stream.RESET}\x1b[2K\x1b8", raw_term)
+        self.assertIn("✓", raw_term)
+
+    def test_real_pty_pinned_status_zero_garble_and_cursor_placement(self) -> None:
+        """Run bench/stream.py inside a real 26x122 PTY and replay output through a VT100 emulator."""
+
+        class VT100Screen:
+            def __init__(self, cols: int, rows: int) -> None:
+                self.cols = cols
+                self.rows = rows
+                self.grid = [[" "] * cols for _ in range(rows)]
+                self.scrollback: list[str] = []
+                self.r = 0
+                self.c = 0
+                self.saved = (0, 0)
+                self.top = 0
+                self.bottom = rows - 1
+                self.status_snapshots: list[str] = []
+
+            def _scroll_up(self) -> None:
+                top_line = "".join(self.grid[self.top]).rstrip()
+                if self.top == 0:
+                    self.scrollback.append(top_line)
+                del self.grid[self.top]
+                self.grid.insert(self.bottom, [" "] * self.cols)
+
+            def _newline(self) -> None:
+                if self.r == self.bottom:
+                    self._scroll_up()
+                elif self.r < self.rows - 1:
+                    self.r += 1
+
+            def feed(self, text: str) -> None:
+                i = 0
+                n = len(text)
+                while i < n:
+                    ch = text[i]
+                    if ch == "\x1b" and i + 1 < n:
+                        nxt = text[i + 1]
+                        if nxt == "7":
+                            self.saved = (self.r, self.c)
+                            i += 2
+                            continue
+                        if nxt == "8":
+                            self.r, self.c = self.saved
+                            i += 2
+                            continue
+                        if nxt == "D":
+                            self._newline()
+                            i += 2
+                            continue
+                        if nxt == "[":
+                            j = i + 2
+                            while j < n and not ("@" <= text[j] <= "~"):
+                                j += 1
+                            if j < n:
+                                params = text[i + 2 : j]
+                                cmd = text[j]
+                                i = j + 1
+                                if params.startswith("?"):
+                                    if params == "?2026" and cmd == "l":
+                                        bottom_txt = "".join(self.grid[self.rows - 1]).rstrip()
+                                        if bottom_txt.lstrip().startswith("●"):
+                                            self.status_snapshots.append(bottom_txt)
+                                    continue
+                                nums = [int(p) if p else 0 for p in params.split(";")] if params else []
+                                if cmd == "m":
+                                    continue
+                                if cmd == "r":
+                                    top = (nums[0] if len(nums) >= 1 and nums[0] > 0 else 1) - 1
+                                    bot = (nums[1] if len(nums) >= 2 and nums[1] > 0 else self.rows) - 1
+                                    self.top = max(0, min(self.rows - 1, top))
+                                    self.bottom = max(self.top, min(self.rows - 1, bot))
+                                    self.r, self.c = 0, 0
+                                elif cmd == "H":
+                                    rr = (nums[0] if len(nums) >= 1 and nums[0] > 0 else 1) - 1
+                                    cc = (nums[1] if len(nums) >= 2 and nums[1] > 0 else 1) - 1
+                                    self.r = max(0, min(self.rows - 1, rr))
+                                    self.c = max(0, min(self.cols - 1, cc))
+                                elif cmd == "A":
+                                    delta = nums[0] if nums and nums[0] > 0 else 1
+                                    self.r = max(0, self.r - delta)
+                                elif cmd == "K":
+                                    mode = nums[0] if nums else 0
+                                    if mode == 2:
+                                        self.grid[self.r] = [" "] * self.cols
+                                    elif mode == 0:
+                                        for col in range(self.c, self.cols):
+                                            self.grid[self.r][col] = " "
+                                elif cmd == "J":
+                                    raise AssertionError(f"Unexpected clear-display CSI {params}J during stream")
+                                continue
+                    if ch == "\r":
+                        self.c = 0
+                    elif ch == "\n":
+                        self._newline()
+                    elif ch >= " ":
+                        if self.c >= self.cols:
+                            self.c = 0
+                            self._newline()
+                        self.grid[self.r][self.c] = ch
+                        self.c += 1
+                    i += 1
+
+            def all_lines(self) -> list[str]:
+                return self.scrollback + ["".join(row).rstrip() for row in self.grid]
+
+        # Repeat content x2 so output exceeds 25 rows and exercises DECSTBM scrolling!
+        state = MockStreamState(enable_stats=True, stats_gib=18.2, chunk_delay_s=0.002, repeat_content=2)
+        server, base_url, _ = start_mock_stream_server(state)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+
+        master_fd, slave_fd = pty.openpty()
+        self.addCleanup(lambda: os.close(master_fd))
+        # Set real terminal size 26x122 via TIOCSWINSZ
+        fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 26, 122, 0, 0))
+
+        env = dict(os.environ)
+        env.pop("NO_COLOR", None)
+        env.pop("COLUMNS", None)
+        env.pop("LINES", None)
+        proc = subprocess.Popen(
+            [
+                sys.executable,
+                str(BENCH_DIR / "stream.py"),
+                "--model",
+                "qwen4",
+                "--base-url",
+                base_url,
+                "Write a spinlock",
+            ],
+            stdin=slave_fd,
+            stdout=slave_fd,
+            stderr=slave_fd,
+            env=env,
+            close_fds=True,
+        )
+        os.close(slave_fd)
+
+        chunks: list[bytes] = []
+        deadline = time.monotonic() + 15.0
+        while time.monotonic() < deadline:
+            rlist, _, _ = select.select([master_fd], [], [], 0.2)
+            if rlist:
+                try:
+                    data = os.read(master_fd, 4096)
+                except OSError:
+                    break
+                if not data:
+                    break
+                chunks.append(data)
+            elif proc.poll() is not None:
+                # Drain any remaining bytes
+                while True:
+                    rlist2, _, _ = select.select([master_fd], [], [], 0.05)
+                    if not rlist2:
+                        break
+                    try:
+                        data = os.read(master_fd, 4096)
+                    except OSError:
+                        break
+                    if not data:
+                        break
+                    chunks.append(data)
+                break
+
+        rc = proc.wait(timeout=5.0)
+        self.assertEqual(rc, 0)
+        pty_text = b"".join(chunks).decode("utf-8", errors="replace")
+
+        # Verify DECSTBM 1..25 was set and restored in real PTY capture
+        self.assertIn("\x1b[1;25r", pty_text)
+        self.assertIn("\x1b[r", pty_text)
+
+        # Replay scenario A: fresh terminal (cursor starts at row 1, col 1)
+        scr_top = VT100Screen(cols=122, rows=26)
+        scr_top.feed(pty_text)
+        self.assertEqual((scr_top.top, scr_top.bottom), (0, 25))
+        self.assertGreaterEqual(len(scr_top.status_snapshots), 2)
+        self.assertTrue(any("18.2 GiB Metal+CPU" in s for s in scr_top.status_snapshots))
+        # Bottom row must be clean (no leftover live status dot) after teardown
+        bottom_after = "".join(scr_top.grid[25]).rstrip()
+        self.assertNotIn("●", bottom_after)
+        full_top = "\n".join(scr_top.all_lines())
+        self.assertIn("● benchnode · qwen4 · apple-m5-32gb · ctx 128k", full_top)
+        self.assertIn("Plan: use AtomicBool with Acquire ordering.", full_top)
+        self.assertIn("pub struct SpinLock<'a> {", full_top)
+        self.assertIn("println!(\"locked {} {}\", 1, tag);", full_top)
+        self.assertIn("Done.\n\n✓ 671 tokens in 12.1s · 55.7 tok/s · 18.2 GiB Metal+CPU", full_top)
+        # Cursor sits at column 0 right below the summary line
+        self.assertEqual(scr_top.c, 0)
+        self.assertGreater(scr_top.r, 0)
+        self.assertIn("✓ 671 tokens", "".join(scr_top.grid[scr_top.r - 1]))
+
+        # Replay scenario B: full terminal (cursor starts on bottom row 26 after shell history!)
+        scr_bot = VT100Screen(cols=122, rows=26)
+        for idx in range(1, 26):
+            scr_bot.feed(f"shell-history-line-{idx:02d}\r\n")
+        self.assertEqual((scr_bot.r, scr_bot.c), (25, 0))
+        scr_bot.feed(pty_text)
+        self.assertEqual((scr_bot.top, scr_bot.bottom), (0, 25))
+        full_bot = "\n".join(scr_bot.all_lines())
+        # Last shell history line must survive completely intact (never overwritten by row 26 status bar!)
+        self.assertIn("shell-history-line-25", full_bot)
+        self.assertIn("Done.\n\n✓ 671 tokens in 12.1s · 55.7 tok/s · 18.2 GiB Metal+CPU", full_bot)
+        self.assertEqual(scr_bot.c, 0)
+        self.assertIn("✓ 671 tokens", "".join(scr_bot.grid[scr_bot.r - 1]))
+
+    def test_real_pty_sigwinch_resize_mid_stream(self) -> None:
+        """Resize a live PTY mid-stream and confirm DECSTBM adapts and restores cleanly."""
+        state = MockStreamState(enable_stats=False, chunk_delay_s=0.015)
+        server, base_url, _ = start_mock_stream_server(state)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+
+        master_fd, slave_fd = pty.openpty()
+        self.addCleanup(lambda: os.close(master_fd))
+        fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 26, 122, 0, 0))
+
+        env = dict(os.environ)
+        env.pop("NO_COLOR", None)
+        env.pop("COLUMNS", None)
+        env.pop("LINES", None)
+        proc = subprocess.Popen(
+            [
+                sys.executable,
+                str(BENCH_DIR / "stream.py"),
+                "--model",
+                "qwen4",
+                "--base-url",
+                base_url,
+                "--no-stats",
+                "Write a spinlock",
+            ],
+            stdin=slave_fd,
+            stdout=slave_fd,
+            stderr=slave_fd,
+            env=env,
+            close_fds=True,
+        )
+        os.close(slave_fd)
+
+        chunks: list[bytes] = []
+        resized = False
+        deadline = time.monotonic() + 15.0
+        while time.monotonic() < deadline:
+            rlist, _, _ = select.select([master_fd], [], [], 0.1)
+            if rlist:
+                try:
+                    data = os.read(master_fd, 4096)
+                except OSError:
+                    break
+                if not data:
+                    break
+                chunks.append(data)
+                if not resized and b"1;25r" in b"".join(chunks):
+                    resized = True
+                    fcntl.ioctl(master_fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
+                    try:
+                        proc.send_signal(signal.SIGWINCH)
+                    except ProcessLookupError:
+                        pass
+            elif proc.poll() is not None:
+                break
+
+        rc = proc.wait(timeout=5.0)
+        self.assertEqual(rc, 0)
+        pty_text = b"".join(chunks).decode("utf-8", errors="replace")
+        self.assertTrue(resized)
+        self.assertIn("\x1b[1;25r", pty_text)
+        self.assertIn("\x1b[1;29r", pty_text)
+        self.assertIn("\x1b[30;1H", pty_text)
+        # Final teardown restores full scroll region after the resized region
+        self.assertGreater(pty_text.rfind("\x1b[r"), pty_text.rfind("\x1b[1;29r"))
 
 
 if __name__ == "__main__":

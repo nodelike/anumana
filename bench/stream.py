@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import sys
 import threading
 import time
@@ -37,16 +38,28 @@ def fg_hex(hex_color: str) -> str:
     return f"\x1b[38;2;{r};{g};{b}m"
 
 
+def bg_hex(hex_color: str) -> str:
+    """Return a 24-bit Truecolor ANSI background escape for a #RRGGBB hex string."""
+    h = hex_color.lstrip("#")
+    r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    return f"\x1b[48;2;{r};{g};{b}m"
+
+
 # Aura Noir palette (Sikemux Aura Noir theme verbatim)
 C_THINK = fg_hex("#565461")     # dimmed thinking + code comments
 C_COMMENT = C_THINK
 C_MUTED = fg_hex("#736f80")     # thinking header label + metadata + fences
+C_STATUS_META = fg_hex("#8b8898")   # pinned status bar metadata + separators
+C_STATUS_BG = bg_hex("#1a1823")     # subtle sunken Aura Noir status bar surface
 C_PURPLE = fg_hex("#a277ff")    # thinking header accent + keywords + alt status dot
 C_INK = fg_hex("#e7e5ef")       # primary content ink + normal code ink
 C_GOLD = fg_hex("#ffca85")      # types + numbers
 C_MINT = fg_hex("#61ffca")      # strings
 C_PINK = fg_hex("#ff6ac1")      # functions + macros
 C_GREEN = fg_hex("#54ffbe")     # live status dot + summary checkmark
+
+SYNC_START = "\x1b[?2026h"      # DEC synchronized output begin
+SYNC_END = "\x1b[?2026l"        # DEC synchronized output end
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
@@ -784,8 +797,11 @@ def format_status_line(
     pulse: bool,
     use_color: bool,
     max_width: int = 120,
+    reset_end: bool = True,
 ) -> str:
     """Format the live telemetry status line, truncated safely to max_width visible columns."""
+    if max_width <= 0:
+        return ""
     segs: list[str] = [phase]
     if tps is not None and tps > 0:
         segs.append(f"{tps:.1f} tok/s")
@@ -796,27 +812,28 @@ def format_status_line(
         segs.append(f"{mem_gib:.1f} GiB Metal+CPU")
 
     plain = "● " + " · ".join(segs)
+    tail_reset = RESET if reset_end else ""
     if len(plain) > max_width:
-        plain = plain[: max(1, max_width - 1)] + "…"
+        plain = "…" if max_width <= 1 else (plain[: max_width - 1] + "…")
         if not use_color:
             return plain
         dot_color = C_GREEN if pulse else C_PURPLE
-        return f"{dot_color}●{RESET}{C_MUTED}{plain[1:]}{RESET}"
+        return f"{dot_color}{plain[0]}{C_STATUS_META}{plain[1:]}{tail_reset}"
 
     if not use_color:
         return plain
 
     dot_color = C_GREEN if pulse else C_PURPLE
-    styled_segs: list[str] = [f"{C_MUTED}{phase}{RESET}"]
+    styled_segs: list[str] = [f"{C_STATUS_META}{phase}"]
     if tps is not None and tps > 0:
-        styled_segs.append(f"{C_INK}{tps:.1f}{RESET} {C_MUTED}tok/s{RESET}")
-    styled_segs.append(f"{C_MUTED}{elapsed_s:.1f}s{RESET}")
+        styled_segs.append(f"{C_INK}{tps:.1f} {C_STATUS_META}tok/s")
+    styled_segs.append(f"{C_STATUS_META}{elapsed_s:.1f}s")
     if tokens > 0:
-        styled_segs.append(f"{C_INK}{tokens}{RESET} {C_MUTED}tok{RESET}")
+        styled_segs.append(f"{C_INK}{tokens} {C_STATUS_META}tok")
     if mem_gib is not None and mem_gib > 0:
-        styled_segs.append(f"{C_GOLD}{mem_gib:.1f} GiB{RESET} {C_MUTED}Metal+CPU{RESET}")
-    sep = f" {C_MUTED}·{RESET} "
-    return f"{dot_color}●{RESET} " + sep.join(styled_segs)
+        styled_segs.append(f"{C_GOLD}{mem_gib:.1f} GiB {C_STATUS_META}Metal+CPU")
+    sep = f" {C_STATUS_META}· "
+    return f"{dot_color}● " + sep.join(styled_segs) + tail_reset
 
 
 def format_summary_line(
@@ -846,53 +863,141 @@ def format_summary_line(
     return out
 
 
-class LiveStatusRenderer:
-    """Renders a garble-free ephemeral live telemetry status line on interactive TTYs.
+class _StreamTerminated(BaseException):
+    """Internal signal exception raised on SIGTERM so finally blocks always restore the TTY."""
 
-    Uses IND/RI (ESC D / ESC M) + DECSC/DECRC (ESC 7 / ESC 8) to guarantee a blank row
-    below the cursor even at the bottom of the screen, without scroll regions that break
-    scrollback history. Skips redraw on exact pending-wrap boundaries to prevent xenl bugs.
+
+class LiveStatusRenderer:
+    """Pinned bottom-row live telemetry bar using VT100 DECSTBM + DEC Mode 2026 sync.
+
+    Reserves row `rows` outside scroll region `1..(rows-1)` so streamed tokens flow
+    and scroll smoothly without ever clearing or disturbing the status bar. Updates
+    overwrite row `rows` atomically in place inside DEC synchronized output
+    (`\\x1b[?2026h` ... `\\x1b[?2026l`).
     """
+
+    MIN_ROWS = 4
+    MIN_INTERVAL_S = 0.08
 
     def __init__(self, stream: TextIO, *, enabled: bool, use_color: bool) -> None:
         self._stream = stream
         self.enabled = enabled
         self.use_color = use_color
-        self._drawn = False
-        self._in_prefill_line = True
-        self._col = 0
+        self._active = False
+        self._region_set = False
+        self._cols = 80
+        self._rows = 24
         self._last_draw = 0.0
-        self._pulse = False
+        self._resized = False
+        self._prev_sigwinch = None
+        self._sigwinch_installed = False
 
-    def _term_width(self) -> int:
+    @property
+    def active(self) -> bool:
+        return self._active
+
+    @property
+    def cols(self) -> int:
+        return self._cols
+
+    @property
+    def rows(self) -> int:
+        return self._rows
+
+    def _term_size(self) -> tuple[int, int]:
+        if self._stream not in (sys.stdout, sys.__stdout__):
+            try:
+                fileno = getattr(self._stream, "fileno", None)
+                if callable(fileno):
+                    sz = os.get_terminal_size(fileno())
+                    if sz.columns > 0 and sz.lines > 0:
+                        return sz.columns, sz.lines
+            except Exception:
+                pass
         try:
-            return max(40, shutil.get_terminal_size((80, 24)).columns)
+            sz = shutil.get_terminal_size((80, 24))
+            return max(1, sz.columns), max(1, sz.lines)
         except Exception:
-            return 80
+            return 80, 24
 
-    def note_output(self, raw_text: str) -> None:
-        if not raw_text:
+    def _install_sigwinch(self) -> None:
+        if self._sigwinch_installed:
             return
-        self._in_prefill_line = False
-        width = self._term_width()
-        for ch in raw_text:
-            if ch == "\n":
-                self._col = 0
-            elif ch == "\r":
-                self._col = 0
-            else:
-                self._col += 1
-                if self._col > width:
-                    self._col = 1
+        if not hasattr(signal, "SIGWINCH") or threading.current_thread() is not threading.main_thread():
+            return
+        prev = signal.getsignal(signal.SIGWINCH)
 
-    def clear(self) -> None:
-        if not self.enabled or not self._drawn:
+        def _on_sigwinch(signum, frame):
+            self._resized = True
+            if callable(prev):
+                prev(signum, frame)
+
+        try:
+            signal.signal(signal.SIGWINCH, _on_sigwinch)
+            self._prev_sigwinch = prev
+            self._sigwinch_installed = True
+        except Exception:
+            pass
+
+    def _restore_sigwinch(self) -> None:
+        if not self._sigwinch_installed:
             return
-        if self._in_prefill_line:
-            self._stream.write("\r\x1b[2K")
+        try:
+            signal.signal(signal.SIGWINCH, self._prev_sigwinch)
+        except Exception:
+            pass
+        self._sigwinch_installed = False
+        self._prev_sigwinch = None
+
+    def open(self) -> bool:
+        """Reserve the bottom row with DECSTBM (1..rows-1) while preserving cursor & scrollback."""
+        if not self.enabled:
+            return False
+        cols, rows = self._term_size()
+        self._cols, self._rows = cols, rows
+        if rows < self.MIN_ROWS:
+            self._active = False
+            return False
+
+        # Ensure at least one spare row below cursor before reserving row `rows`:
+        # if cursor is on row `rows`, `\n` scrolls up 1 and `\x1b[1A` moves to `rows-1`;
+        # if cursor is on row `k < rows`, `\n` moves to `k+1` and `\x1b[1A` returns to `k`.
+        # Save cursor before DECSTBM (which homes cursor to (1,1) per VT100) and restore after.
+        self._stream.write(
+            f"{SYNC_START}\n\x1b[1A\x1b7\x1b[1;{rows - 1}r\x1b8{SYNC_END}"
+        )
+        self._stream.flush()
+        self._active = True
+        self._region_set = True
+        self._resized = False
+        self._install_sigwinch()
+        return True
+
+    def _handle_resize_if_needed(self) -> bool:
+        """Re-apply DECSTBM scroll region cleanly if terminal dimensions changed mid-stream."""
+        cols, rows = self._term_size()
+        if not self._resized and (cols, rows) == (self._cols, self._rows):
+            return False
+        self._resized = False
+        old_rows = self._rows
+        self._cols, self._rows = cols, rows
+
+        parts: list[str] = [SYNC_START]
+        reset_prefix = RESET if self.use_color else ""
+        if self._region_set and old_rows != rows and 1 <= old_rows <= rows:
+            parts.append(f"\x1b7\x1b[{old_rows};1H{reset_prefix}\x1b[2K\x1b8")
+        if self._region_set:
+            parts.append("\x1b7\x1b[r\x1b8")
+        if rows >= self.MIN_ROWS:
+            # Preserve cursor column mid-line via IND (\x1bD) + CUU (\x1b[1A)
+            parts.append(f"\x1bD\x1b[1A\x1b7\x1b[1;{rows - 1}r\x1b8")
+            self._region_set = True
         else:
-            self._stream.write("\x1b7\r\n\x1b[2K\x1b8")
-        self._drawn = False
+            self._region_set = False
+        parts.append(SYNC_END)
+        self._stream.write("".join(parts))
+        self._stream.flush()
+        return True
 
     def update(
         self,
@@ -904,33 +1009,62 @@ class LiveStatusRenderer:
         mem_gib: float | None,
         force: bool = False,
     ) -> None:
-        if not self.enabled:
+        """Overwrite the pinned bottom status row in place inside DEC synchronized output."""
+        if not self._active:
+            return
+        resized = self._handle_resize_if_needed()
+        if not self._region_set:
             return
         now = time.monotonic()
-        if not force and (now - self._last_draw) < 0.08:
-            return
-        width = self._term_width()
-        if not self._in_prefill_line and self._col > 0 and (self._col % width) == 0:
-            # Avoid VT100 pending-wrap (xenl) boundary; will redraw on the very next char
+        if not force and not resized and (now - self._last_draw) < self.MIN_INTERVAL_S:
             return
         self._last_draw = now
-        self._pulse = not self._pulse
+        pulse = (int(elapsed_s * 2.0) % 2) == 0
+        # Reserve 1 col for left padding and 1 col right margin so row `rows` never wraps
+        max_w = max(1, self._cols - 2)
         line = format_status_line(
             phase=phase,
             elapsed_s=elapsed_s,
             tokens=tokens,
             tps=tps,
             mem_gib=mem_gib,
-            pulse=self._pulse,
+            pulse=pulse,
             use_color=self.use_color,
-            max_width=width - 1,
+            max_width=max_w,
+            reset_end=False,
         )
-        if self._in_prefill_line:
-            self._stream.write(f"\r\x1b[2K{line}")
+        if self.use_color:
+            payload = (
+                f"{SYNC_START}\x1b7\x1b[{self._rows};1H"
+                f"{RESET}{C_STATUS_BG} {line}\x1b[K{RESET}"
+                f"\x1b8{SYNC_END}"
+            )
         else:
-            self._stream.write(f"\x1bD\x1bM\x1b7\r\n\x1b[2K{line}{RESET}\x1b8")
+            payload = (
+                f"{SYNC_START}\x1b7\x1b[{self._rows};1H"
+                f" {line}\x1b[K"
+                f"\x1b8{SYNC_END}"
+            )
+        self._stream.write(payload)
         self._stream.flush()
-        self._drawn = True
+
+    def close(self) -> None:
+        """Restore full scroll region, clear temporary bottom status row, and restore cursor."""
+        self._restore_sigwinch()
+        if not self._active and not self._region_set:
+            return
+        self._active = False
+        if self._region_set:
+            _, cur_rows = self._term_size()
+            reset_prefix = RESET if self.use_color else ""
+            clear_seqs = [f"\x1b[{self._rows};1H{reset_prefix}\x1b[2K"]
+            if cur_rows > 0 and cur_rows != self._rows:
+                clear_seqs.append(f"\x1b[{cur_rows};1H{reset_prefix}\x1b[2K")
+            self._stream.write(
+                f"{SYNC_START}\x1b7\x1b[r{''.join(clear_seqs)}\x1b8{SYNC_END}"
+            )
+            self._stream.flush()
+            self._region_set = False
 
 
 def _extract_delta(evt: dict) -> tuple[str, str]:
@@ -1024,7 +1158,7 @@ def stream_chat(
         return toks / dt
 
     def _ticker_loop() -> None:
-        while not stop_ticker.wait(0.15):
+        while not stop_ticker.wait(0.10):
             with io_lock:
                 if stop_ticker.is_set():
                     break
@@ -1035,7 +1169,6 @@ def stream_chat(
                     tokens=_estimate_live_tokens(),
                     tps=_live_tps(now),
                     mem_gib=poller.latest_gib if poller is not None else None,
-                    force=True,
                 )
 
     def _write_raw(styled: str, plain_for_col: str) -> None:
@@ -1044,29 +1177,8 @@ def stream_chat(
             return
         out.write(styled)
         out.flush()
-        status.note_output(plain_for_col)
         if plain_for_col:
             last_char = plain_for_col[-1]
-
-    # Print compact header
-    with io_lock:
-        header = format_header_line(model=model, device=device, ctx=ctx, use_color=use_color)
-        out.write(header + "\n\n")
-        out.flush()
-        if live_status:
-            status.update(
-                phase="prefill",
-                elapsed_s=0.0,
-                tokens=0,
-                tps=None,
-                mem_gib=poller.latest_gib if poller is not None else None,
-                force=True,
-            )
-
-    ticker_thread: threading.Thread | None = None
-    if live_status:
-        ticker_thread = threading.Thread(target=_ticker_loop, name="benchnode-ticker", daemon=True)
-        ticker_thread.start()
 
     def _open_stream(req_payload: dict[str, object]):
         req = urllib.request.Request(
@@ -1077,8 +1189,43 @@ def stream_chat(
         )
         return urllib.request.urlopen(req, timeout=timeout)
 
+    ticker_thread: threading.Thread | None = None
+    prev_sigterm = None
+    installed_sigterm = False
     interrupted = False
+    terminated = False
     try:
+        # Activate pinned bottom status bar before header so cursor & scrollback stay intact
+        with io_lock:
+            status.open()
+            if (
+                status.active
+                and hasattr(signal, "SIGTERM")
+                and threading.current_thread() is threading.main_thread()
+            ):
+                def _on_sigterm(_signum, _frame):
+                    raise _StreamTerminated()
+
+                prev_sigterm = signal.signal(signal.SIGTERM, _on_sigterm)
+                installed_sigterm = True
+
+            header = format_header_line(model=model, device=device, ctx=ctx, use_color=use_color)
+            out.write(header + "\n\n")
+            out.flush()
+            if status.active:
+                status.update(
+                    phase="prefill",
+                    elapsed_s=0.0,
+                    tokens=0,
+                    tps=None,
+                    mem_gib=poller.latest_gib if poller is not None else None,
+                    force=True,
+                )
+
+        if status.active:
+            ticker_thread = threading.Thread(target=_ticker_loop, name="benchnode-ticker", daemon=True)
+            ticker_thread.start()
+
         try:
             resp_ctx = _open_stream(payload)
         except urllib.error.HTTPError as exc:
@@ -1122,8 +1269,9 @@ def stream_chat(
 
                 now = time.monotonic()
                 with io_lock:
-                    status.clear()
-                    if t_first_tok is None:
+                    prev_phase = phase
+                    is_first_tok = t_first_tok is None
+                    if is_first_tok:
                         t_first_tok = now
 
                     if r_chunk:
@@ -1166,20 +1314,22 @@ def stream_chat(
                         tokens=_estimate_live_tokens(),
                         tps=_live_tps(now),
                         mem_gib=poller.latest_gib if poller is not None else None,
+                        force=(is_first_tok or phase != prev_phase),
                     )
     except KeyboardInterrupt:
         interrupted = True
+    except _StreamTerminated:
+        terminated = True
     finally:
         stop_ticker.set()
         if ticker_thread is not None:
             ticker_thread.join(timeout=1.0)
         if poller is not None:
-            if not interrupted:
+            if not interrupted and not terminated:
                 poller.ensure_sample()
             poller.stop()
 
         with io_lock:
-            status.clear()
             tail = highlighter.flush()
             if tail:
                 out.write(tail)
@@ -1189,6 +1339,13 @@ def stream_chat(
                 out.write("\n")
                 last_char = "\n"
             out.flush()
+            status.close()
+
+        if installed_sigterm:
+            try:
+                signal.signal(signal.SIGTERM, prev_sigterm)
+            except Exception:
+                pass
 
     t_end = time.monotonic()
     wall_total_s = max(0.001, t_end - t_start)
@@ -1250,6 +1407,9 @@ def stream_chat(
     if interrupted:
         err.write("Interrupted.\n")
         err.flush()
+    elif terminated:
+        err.write("Terminated.\n")
+        err.flush()
 
     return {
         "model": model,
@@ -1261,6 +1421,7 @@ def stream_chat(
         "reasoning": "".join(reasoning_parts),
         "content": "".join(content_parts),
         "interrupted": interrupted,
+        "terminated": terminated,
     }
 
 
@@ -1284,6 +1445,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--timeout", type=int, default=600, help="HTTP read timeout in seconds (default: 600)")
     ap.add_argument("--no-color", action="store_true", help="Disable all ANSI color and styling")
     ap.add_argument("--force-color", action="store_true", help="Force 24-bit Aura Noir ANSI output even when not a TTY")
+    ap.add_argument("--no-status", action="store_true", help="Disable the pinned live status bar")
     ap.add_argument("--no-stats", action="store_true", help="Disable background /admin/api/stats memory polling")
     ap.add_argument("prompt", nargs="*", help="Prompt text (or pipe via stdin)")
     return ap
@@ -1338,7 +1500,13 @@ def main(
         stream=stdout,
         env=env,
     )
-    live_status = bool(getattr(stdout, "isatty", lambda: False)()) and not args.no_color
+    env_map = env if env is not None else os.environ
+    live_status = (
+        bool(getattr(stdout, "isatty", lambda: False)())
+        and not args.no_color
+        and not args.no_status
+        and env_map.get("NO_COLOR", "") == ""
+    )
 
     try:
         result = stream_chat(
@@ -1378,6 +1546,8 @@ def main(
         stderr.write(f"ERROR: {scrub_secret(str(exc), api_key)}\n")
         return 1
 
+    if result.get("terminated"):
+        return 143
     return 130 if result.get("interrupted") else 0
 
 
