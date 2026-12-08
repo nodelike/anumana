@@ -1,6 +1,6 @@
 # benchnode
 
-Reproducible local AI benchmarks, verified inference recipes, and hardware configs across everyday consumer devices — from phones and 8 GB Macs to 32 GB Apple Silicon and beyond.
+Reproducible local AI benchmarks, verified inference recipes, and hardware configs across everyday consumer devices, from phones and 8 GB Macs to 32 GB Apple Silicon and beyond.
 
 Built to test what actually works for real local work (load, chat, reasoning, tool calling, long-context recall, and sustained tok/s) and feed validated recipes upstream (e.g. [`sybil-solutions/local-ai-registry`](https://github.com/sybil-solutions/local-ai-registry) and Hugging Face model cards).
 
@@ -17,16 +17,16 @@ Built to test what actually works for real local work (load, chat, reasoning, to
 
 | Device | Model | Quant / Engine | Context | Prefill (tok/s) | Decode (tok/s) | Tool Call | Recipe |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `apple-m5-32gb` | `Qwen4-35B-A3B` | `oQ3e-mtp` · oMLX `v0.8.6rc1` | 64K | *pending first run* | *pending first run* | *pending* | [recipe](recipes/apple-m5-32gb/README.md) |
+| `apple-m5-32gb` | `Qwen4-35B-A3B` | `oQ3e-mtp` · oMLX `v0.8.6rc1` | 128K | *pending first run* | *pending first run* | *pending* | [recipe](recipes/apple-m5-32gb/README.md) |
 
 ## Structure
 
 ```text
 benchnode/
-├── hardware/    # Hardware specs keyed by device slug (no personal hostnames)
+├── hardware/    # Registry-aligned hardware specs keyed by device slug (no personal hostnames)
 ├── recipes/     # Copy-paste configs per device (e.g. recipes/apple-m5-32gb/)
-├── bench/       # Zero-dependency OpenAI-compatible benchmark & smoke script
-└── results/     # Raw timestamped JSON runs + shareable markdown cards
+├── bench/       # Zero-dependency benchmark, lab-gate runner, recipe validator, and registry exporter
+└── results/     # Raw timestamped JSON runs + shareable Markdown result cards
 ```
 
 ## Quick Run
@@ -41,4 +41,33 @@ python3 bench/bench_openai.py \
   --api-key-env OMLX_API_KEY
 ```
 
-Raw JSON results are written to `results/`.
+Pass `--max-tokens 0` in quick mode for uncapped generation. Both a timestamped JSON record and a Markdown result card are written to `results/`.
+
+## Registry Lab Gates (`--lab-gates`)
+
+Run all 6 `sybil-solutions/local-ai-registry` `lab/lab.py` gates uncapped (`load`, `chat`, `reasoning`, `tools`, `context`, `speed`) with server-tokenizer decode counting and memory telemetry:
+
+```bash
+python3 bench/bench_openai.py \
+  --lab-gates \
+  --recipe recipes/apple-m5-32gb/qwen4-35b-a3b-oq3e-mtp.json \
+  --base-url http://127.0.0.1:8000/v1 \
+  --api-key-env OMLX_API_KEY
+```
+
+Optional overrides: `--ctx`, `--seqs`, `--model`, `--server-pid`, `--out-dir`.
+
+## Validation and Upstream Registry Export
+
+Validate `hardware/devices.json`, all `recipes/**/*.json` (128K KV floor above 8 GB VRAM, uncapped thinking/output, pinned 40-char HF SHAs, oMLX cache isolation flags), `export_registry.py` output, and Markdown lint checks:
+
+```bash
+python3 bench/check_recipes.py
+python3 -m unittest discover -s bench -v
+```
+
+Export a `benchnode` recipe into an upstream `registry/launches/<launch_id>.json` with a deterministic 12-hex host `pin()` matching `lab/lab.py`:
+
+```bash
+python3 bench/export_registry.py recipes/apple-m5-32gb/qwen4-35b-a3b-oq3e-mtp.json
+```

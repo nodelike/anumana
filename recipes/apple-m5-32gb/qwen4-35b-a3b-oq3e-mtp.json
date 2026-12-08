@@ -1,19 +1,54 @@
 {
+  "model_id": "qwen4-35b-a3b",
+  "launch_id": "omlx-qwen4-35b-a3b-oq3e-mtp-128k",
   "model_repo": "mlx-community/Qwen4-35B-A3B-oQ3e-mtp",
+  "weights_revision": "95e250a45e26d247056b33964ccea908bc3ac1cf",
   "engine": "oMLX",
   "engine_version": "0.8.6rc1",
+  "engine_commit": "9f86abb63f5c23066933cc9a96e0f35e4b3c40c7",
   "device": "apple-m5-32gb",
   "hardware": "Apple M5 (10c GPU, 32 GB unified, 153 GB/s)",
+  "backend": "metal",
+  "port": 8000,
+  "seqs": 1,
+  "vision": false,
+  "install": "python3 -m pip install 'omlx[grammar] @ https://github.com/jundot/omlx/releases/download/v0.8.6rc1/omlx-0.8.6rc1-cp313-cp313-macosx_15_0_universal2.whl#sha256=1da6257cf12d5e3e9040ee554a50bbdba27b82ba16255a0aaaa2eefe0c3b67a8' (oMLX v0.8.6rc1, Apple Silicon macOS 15+, Python 3.13; cp311 and cp312 wheels are also published on the same release)",
+  "pip": [
+    "omlx[grammar] @ https://github.com/jundot/omlx/releases/download/v0.8.6rc1/omlx-0.8.6rc1-cp313-cp313-macosx_15_0_universal2.whl#sha256=1da6257cf12d5e3e9040ee554a50bbdba27b82ba16255a0aaaa2eefe0c3b67a8"
+  ],
+  "command": [
+    "omlx",
+    "serve",
+    "--model-dir",
+    "models",
+    "--base-path",
+    "omlx-home",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "8000",
+    "--no-hf-cache",
+    "--no-cache",
+    "--headless"
+  ],
+  "env": {
+    "HF_HUB_OFFLINE": "1",
+    "OMLX_HF_CACHE_ENABLED": "false"
+  },
+  "needs": {
+    "disk_gb": 29,
+    "fast_storage": "nvme",
+    "host_ram_gb": null
+  },
+  "needs_note": "host_ram_gb is populated on the first measured 128K run.",
   "model_settings": {
     "model_alias": "qwen4",
-    "max_context_window": 65536,
-    "max_tokens": 32768,
+    "max_context_window": 131072,
     "temperature": 1.0,
     "top_p": 0.95,
     "top_k": 20,
     "enable_thinking": true,
-    "thinking_budget_enabled": true,
-    "thinking_budget_tokens": 8192,
+    "thinking_budget_enabled": false,
     "qwen4_ple_ssd_offload": true,
     "mtp_enabled": true,
     "turboquant_kv_enabled": true,
