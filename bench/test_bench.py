@@ -32,14 +32,17 @@ class MockLabState:
         disable_tokenizer: bool = False,
         low_prompt_tokens: bool = False,
         speed_delay_s: float = 0.0,
+        require_model_on_tokenize: bool = False,
     ):
         self.served_model = served_model
         self.think_leak = think_leak
         self.disable_tokenizer = disable_tokenizer
         self.low_prompt_tokens = low_prompt_tokens
         self.speed_delay_s = speed_delay_s
+        self.require_model_on_tokenize = require_model_on_tokenize
         self.received_max_tokens: list[object] = []
         self.chat_requests: list[dict] = []
+        self.tokenize_requests: list[dict] = []
 
 
 def start_mock_server(state: MockLabState) -> tuple[http.server.ThreadingHTTPServer, str, threading.Thread]:
@@ -59,6 +62,12 @@ def start_mock_server(state: MockLabState) -> tuple[http.server.ThreadingHTTPSer
             if self.path == "/v1/models":
                 self._send_json(200, {"data": [{"id": state.served_model}]})
                 return
+            if self.path == "/health":
+                self._send_json(
+                    200,
+                    {"status": "healthy", "engine_pool": {"current_model_memory": int(19.5 * (1024**3))}},
+                )
+                return
             self._send_json(404, {"error": "not found"})
 
         def do_POST(self) -> None:
@@ -76,7 +85,19 @@ def start_mock_server(state: MockLabState) -> tuple[http.server.ThreadingHTTPSer
                 self._send_json(200, {"input_tokens": 12 + words})
                 return
 
-            if self.path in ("/v1/token/encode", "/tokenize", "/v1/tokenize"):
+            if self.path in ("/tokenize", "/v1/tokenize"):
+                state.tokenize_requests.append({"path": self.path, "body": body})
+                if state.require_model_on_tokenize and not state.disable_tokenizer:
+                    if body.get("model") != state.served_model or "prompt" not in body:
+                        self._send_json(400, {"detail": "No model specified and no default model set"})
+                        return
+                    words = len(str(body.get("prompt") or "").split())
+                    self._send_json(200, {"count": words, "tokens": list(range(words))})
+                    return
+                self._send_json(404, {"error": "use /v1/messages/count_tokens"})
+                return
+
+            if self.path == "/v1/token/encode":
                 self._send_json(404, {"error": "use /v1/messages/count_tokens"})
                 return
 
@@ -485,6 +506,26 @@ class BenchOpenAILabGatesTests(unittest.TestCase):
             self.assertEqual(state.received_max_tokens, [])
             self.assertEqual(len(list(Path(out_dir).glob("*.json"))), 1)
             self.assertEqual(len(list(Path(out_dir).glob("*.md"))), 1)
+
+    def test_tokenize_passes_model_for_omlx_and_captures_server_footprint(self) -> None:
+        state = MockLabState(require_model_on_tokenize=True)
+        server, base_url, _ = start_mock_server(state)
+        self.addCleanup(server.shutdown)
+        self.addCleanup(server.server_close)
+
+        root = bench_openai.normalize_root_url(base_url)
+        n, source = bench_openai.count_tokens(root, "hello world from omlx", None, model="qwen4")
+        self.assertEqual(source, "tokenizer")
+        self.assertEqual(n, 4)
+        self.assertTrue(
+            any(r["path"] == "/tokenize" and r["body"].get("model") == "qwen4" for r in state.tokenize_requests)
+        )
+
+        res = bench_openai.run_lab_gates(root_url=root, ctx=1024, seqs=1, api_key=None, model_hints=["qwen4"])
+        self.assertTrue(res["passed"])
+        self.assertEqual(res["memory"]["after"]["server_footprint_gib"], 19.5)
+        self.assertGreaterEqual(res["memory"]["peak"]["samples"], 1)
+        self.assertEqual(res["memory"]["peak"]["peak_server_footprint_gib"], 19.5)
 
 
 if __name__ == "__main__":

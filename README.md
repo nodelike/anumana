@@ -15,9 +15,9 @@ Built to test what actually works for real local work (load, chat, reasoning, to
 
 ## Verified Results
 
-| Device | Model | Quant / Engine | Context | Prefill (tok/s) | Decode (tok/s) | Tool Call | Recipe |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `apple-m5-32gb` | `Qwen4-35B-A3B` | `oQ3e-mtp` · oMLX `v0.8.6rc1` | 128K | *pending first run* | *pending first run* | *pending* | [recipe](recipes/apple-m5-32gb/README.md) |
+| Device | Model | Quant / Engine | Context | Prefill (tok/s) | Decode (tok/s) | Tool Call | Peak Memory | Result / Recipe |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `apple-m5-32gb` | `Qwen4-35B-A3B` | `oQ3e-mtp` · oMLX `v0.8.6rc1` | 128K | 898.4 | 44.8 | PASS | 22.35 GiB | [result](results/20261208-101019Z_apple-m5-32gb-qwen4.md) · [recipe](recipes/apple-m5-32gb/README.md) |
 
 ## Structure
 

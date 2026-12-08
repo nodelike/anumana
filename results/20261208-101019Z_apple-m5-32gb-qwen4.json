@@ -1,0 +1,216 @@
+{
+  "timestamp_utc": "2026-12-08T10:10:19.346587+00:00",
+  "mode": "lab-gates",
+  "device": "apple-m5-32gb",
+  "engine": "oMLX v0.8.6rc1",
+  "model": "qwen4",
+  "recipe": "recipes/apple-m5-32gb/qwen4-35b-a3b-oq3e-mtp.json",
+  "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "lab_gates": {
+    "passed": true,
+    "ctx": 131072,
+    "seqs": 1,
+    "kv_tokens": 132096,
+    "proof": {
+      "gates": "load chat reasoning tools context speed",
+      "tps": 44.8,
+      "prefill": 898.4,
+      "served": "qwen4"
+    },
+    "ok": {
+      "load": true,
+      "chat": true,
+      "reasoning": true,
+      "tools": true,
+      "context": true,
+      "speed": true
+    },
+    "evidence": {
+      "load": {
+        "served": "qwen4",
+        "available_models": [
+          "qwen4"
+        ],
+        "seconds": 0.001
+      },
+      "chat": {
+        "content": "Red, yellow, blue\n\n(These are the traditional primaries used in art/painting. Note that other systems use different sets \u2014 light uses **red, green, blue** (additive), and printing uses **cyan, magenta, yellow** (subtractive).)",
+        "finish_reason": "stop",
+        "seconds": 2.66,
+        "usage": {
+          "prompt_tokens": 30,
+          "completion_tokens": 140,
+          "total_tokens": 170,
+          "input_tokens": 30,
+          "output_tokens": 140,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 84
+          },
+          "time_to_first_token": 0.21,
+          "total_time": 2.66,
+          "prompt_eval_duration": 0.21,
+          "generation_duration": 2.44,
+          "prompt_tokens_per_second": 139.86,
+          "generation_tokens_per_second": 57.32
+        }
+      },
+      "reasoning": {
+        "thinking_chars": 119,
+        "content": "130",
+        "has_think_tag_in_content": false,
+        "seconds": 1.31,
+        "usage": {
+          "prompt_tokens": 72,
+          "completion_tokens": 59,
+          "total_tokens": 131,
+          "input_tokens": 72,
+          "output_tokens": 59,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 55
+          },
+          "time_to_first_token": 0.35,
+          "total_time": 1.31,
+          "prompt_eval_duration": 0.35,
+          "generation_duration": 0.96,
+          "prompt_tokens_per_second": 206.66,
+          "generation_tokens_per_second": 61.67
+        }
+      },
+      "tools": {
+        "turn1_ok": true,
+        "call": [
+          {
+            "id": "call_aaa7833f",
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "arguments": "{\"city\": \"Paris\"}"
+            }
+          }
+        ],
+        "code": "a71ffea3",
+        "reply": "The weather in Paris right now:\n\n- **Temperature:** 17\u00b0C\n- **Sky:** Overcast\n- **Code:** `a71ffea3`\n\nHere's the code the tool returned: **a71ffea3**",
+        "turn1_seconds": 1.14,
+        "finish_reason": "stop",
+        "calls_again": 0,
+        "thinking_chars": 258,
+        "turn2_seconds": 2.27
+      },
+      "context": {
+        "target_tokens": 111411,
+        "min_prompt_tokens": 78643,
+        "prompt_tokens": 106264,
+        "seconds": 118.28,
+        "prefill_tps": 898.4,
+        "content": "58213"
+      },
+      "speed": {
+        "tps": 44.79,
+        "window_s": 30.07,
+        "tokens_in_window": 1347,
+        "tokens_total": 2057,
+        "seconds_total": 49.86,
+        "ttft_s": 1.536,
+        "counted": "tokenizer",
+        "accounting": "client tokens over the first 30 s after the first token; speculative drafts are not counted as accepted"
+      }
+    },
+    "memory": {
+      "before": {
+        "platform": "Darwin",
+        "host": {
+          "page_size_bytes": 16384,
+          "active_gib": 3.79,
+          "wired_gib": 20.61,
+          "compressed_gib": 1.04,
+          "inactive_gib": 3.36,
+          "free_gib": 1.83,
+          "speculative_gib": 0.42,
+          "used_est_gib": 25.45,
+          "total_bytes": 34359738368,
+          "total_gib": 32.0
+        },
+        "server_pid": 49817,
+        "server_rss_gib": 2.501,
+        "server_footprint_gib": 17.678
+      },
+      "after": {
+        "platform": "Darwin",
+        "host": {
+          "page_size_bytes": 16384,
+          "active_gib": 4.09,
+          "wired_gib": 21.52,
+          "compressed_gib": 1.41,
+          "inactive_gib": 1.58,
+          "free_gib": 0.06,
+          "speculative_gib": 2.49,
+          "used_est_gib": 27.02,
+          "total_bytes": 34359738368,
+          "total_gib": 32.0
+        },
+        "server_pid": 49817,
+        "server_rss_gib": 3.276,
+        "server_footprint_gib": 18.725
+      },
+      "peak": {
+        "samples": 87,
+        "peak_server_footprint_gib": 22.347,
+        "peak_server_rss_gib": 3.122,
+        "peak_host_wired_gib": 26.21,
+        "peak_host_used_est_gib": 29.55
+      }
+    }
+  },
+  "memory": {
+    "before": {
+      "platform": "Darwin",
+      "host": {
+        "page_size_bytes": 16384,
+        "active_gib": 3.79,
+        "wired_gib": 20.61,
+        "compressed_gib": 1.04,
+        "inactive_gib": 3.36,
+        "free_gib": 1.83,
+        "speculative_gib": 0.42,
+        "used_est_gib": 25.45,
+        "total_bytes": 34359738368,
+        "total_gib": 32.0
+      },
+      "server_pid": 49817,
+      "server_rss_gib": 2.501,
+      "server_footprint_gib": 17.678
+    },
+    "after": {
+      "platform": "Darwin",
+      "host": {
+        "page_size_bytes": 16384,
+        "active_gib": 4.09,
+        "wired_gib": 21.52,
+        "compressed_gib": 1.41,
+        "inactive_gib": 1.58,
+        "free_gib": 0.06,
+        "speculative_gib": 2.49,
+        "used_est_gib": 27.02,
+        "total_bytes": 34359738368,
+        "total_gib": 32.0
+      },
+      "server_pid": 49817,
+      "server_rss_gib": 3.276,
+      "server_footprint_gib": 18.725
+    },
+    "peak": {
+      "samples": 87,
+      "peak_server_footprint_gib": 22.347,
+      "peak_server_rss_gib": 3.122,
+      "peak_host_wired_gib": 26.21,
+      "peak_host_used_est_gib": 29.55
+    }
+  }
+}

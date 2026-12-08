@@ -38,9 +38,9 @@
   "needs": {
     "disk_gb": 29,
     "fast_storage": "nvme",
-    "host_ram_gb": null
+    "host_ram_gb": 30
   },
-  "needs_note": "host_ram_gb is populated on the first measured 128K run.",
+  "needs_note": "Measured on Apple M5 32 GB at 106,264 cold prompt tokens (affine8 KV, PLE SSD offload): 22.35 GiB peak oMLX Metal+CPU footprint, 26.21 GiB peak host wired, 29.55 GiB peak host used est. Requires a 32 GB unified memory host.",
   "model_settings": {
     "model_alias": "qwen4",
     "max_context_window": 131072,

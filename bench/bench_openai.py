@@ -20,6 +20,7 @@ import re
 import secrets
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -74,23 +75,51 @@ def post_json(url: str, payload: dict, api_key: str | None, timeout: int = 300) 
     return out
 
 
+def _format_error(exc: Exception) -> str:
+    """Format an exception cleanly, including truncated HTTP response details if available."""
+    if isinstance(exc, urllib.error.HTTPError):
+        body = ""
+        try:
+            raw = exc.read(4096)
+            if raw:
+                body = raw.decode("utf-8", errors="replace").strip().replace("\n", " ")
+        except Exception:
+            body = ""
+        finally:
+            try:
+                exc.close()
+            except Exception:
+                pass
+        if body:
+            return f"HTTPError {exc.code}: {body[:400]}"
+    return repr(exc)
+
+
 def count_tokens(root_url: str, text: str, api_key: str | None, model: str | None = None) -> tuple[int, str]:
     """Count tokens using the server's own tokenizer endpoint when available.
 
     Tries:
       1. /v1/token/encode (TabbyAPI)
-      2. /tokenize with prompt (vLLM)
-      3. /v1/tokenize with prompt (SGLang)
+      2. /tokenize with prompt (and model if provided; vLLM / oMLX)
+      3. /v1/tokenize with prompt (and model if provided; SGLang / oMLX)
       4. /tokenize with content (llama-server)
       5. /v1/messages/count_tokens delta vs empty message (oMLX / Anthropic-compat)
     Falls back to char/4 estimate if none respond.
     """
-    for path, body in (
+    candidates: list[tuple[str, dict]] = [
         ("/v1/token/encode", {"text": text}),
-        ("/tokenize", {"prompt": text}),
-        ("/v1/tokenize", {"prompt": text}),
-        ("/tokenize", {"content": text}),
-    ):
+    ]
+    if model:
+        candidates.append(("/tokenize", {"model": model, "prompt": text}))
+        candidates.append(("/v1/tokenize", {"model": model, "prompt": text}))
+    candidates.extend(
+        [
+            ("/tokenize", {"prompt": text}),
+            ("/v1/tokenize", {"prompt": text}),
+            ("/tokenize", {"content": text}),
+        ]
+    )
+    for path, body in candidates:
         try:
             out, _ = request_json(root_url + path, body, api_key, timeout=120)
             n = int(out.get("length") or out.get("count") or len(out.get("tokens") or []))
@@ -358,8 +387,41 @@ def read_process_rss_gib(pid: int | None) -> float | None:
     return None
 
 
-def capture_memory_snapshot(server_pid: int | None = None) -> dict:
-    """Capture macOS host memory telemetry (vm_stat + hw.memsize) and optional server RSS."""
+def read_server_memory_gib(root_url: str | None, api_key: str | None) -> float | None:
+    """Best-effort read of server physical memory footprint (Metal + CPU) from oMLX endpoints."""
+    if not root_url:
+        return None
+    for path, extractor in (
+        (
+            "/admin/api/stats",
+            lambda d: (
+                ((d.get("active_models") or {}).get("memory_pressure") or {}).get("current_bytes")
+                or (d.get("active_models") or {}).get("model_memory_used")
+            ),
+        ),
+        (
+            "/health",
+            lambda d: (d.get("engine_pool") or {}).get("current_model_memory"),
+        ),
+    ):
+        try:
+            out, _ = request_json(root_url + path, None, api_key, timeout=3)
+            val = extractor(out)
+            if isinstance(val, (int, float)) and val > 0:
+                return round(float(val) / (1024**3), 3)
+        except urllib.error.HTTPError as e:
+            e.close()
+        except Exception:
+            pass
+    return None
+
+
+def capture_memory_snapshot(
+    server_pid: int | None = None,
+    root_url: str | None = None,
+    api_key: str | None = None,
+) -> dict:
+    """Capture macOS host memory telemetry (vm_stat + hw.memsize), server RSS, and optional Metal footprint."""
     snapshot: dict = {"platform": platform.system()}
     if platform.system() == "Darwin":
         hw_memsize: int | None = None
@@ -395,7 +457,76 @@ def capture_memory_snapshot(server_pid: int | None = None) -> dict:
         snapshot["server_pid"] = pid
         if rss_gib is not None:
             snapshot["server_rss_gib"] = rss_gib
+    footprint_gib = read_server_memory_gib(root_url, api_key)
+    if footprint_gib is not None:
+        snapshot["server_footprint_gib"] = footprint_gib
     return snapshot
+
+
+class PeakMemorySampler:
+    """Background sampler capturing peak host wired/used memory and server footprint during long runs."""
+
+    def __init__(
+        self,
+        server_pid: int | None = None,
+        root_url: str | None = None,
+        api_key: str | None = None,
+        interval_s: float = 2.0,
+    ) -> None:
+        self._server_pid = server_pid
+        self._root_url = root_url
+        self._api_key = api_key
+        self._interval_s = interval_s
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self.samples = 0
+        self.peak_host_wired_gib: float | None = None
+        self.peak_host_used_est_gib: float | None = None
+        self.peak_server_rss_gib: float | None = None
+        self.peak_server_footprint_gib: float | None = None
+
+    def _record(self, snap: dict) -> None:
+        self.samples += 1
+        host = snap.get("host") or {}
+        wired = host.get("wired_gib")
+        used = host.get("used_est_gib")
+        rss = snap.get("server_rss_gib")
+        fp = snap.get("server_footprint_gib")
+        if isinstance(wired, (int, float)):
+            self.peak_host_wired_gib = max(self.peak_host_wired_gib or 0.0, float(wired))
+        if isinstance(used, (int, float)):
+            self.peak_host_used_est_gib = max(self.peak_host_used_est_gib or 0.0, float(used))
+        if isinstance(rss, (int, float)):
+            self.peak_server_rss_gib = max(self.peak_server_rss_gib or 0.0, float(rss))
+        if isinstance(fp, (int, float)):
+            self.peak_server_footprint_gib = max(self.peak_server_footprint_gib or 0.0, float(fp))
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                self._record(capture_memory_snapshot(self._server_pid, self._root_url, self._api_key))
+            except Exception:
+                pass
+            self._stop.wait(self._interval_s)
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def stop(self) -> dict:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+        out: dict = {"samples": self.samples}
+        if self.peak_server_footprint_gib is not None:
+            out["peak_server_footprint_gib"] = round(self.peak_server_footprint_gib, 3)
+        if self.peak_server_rss_gib is not None:
+            out["peak_server_rss_gib"] = round(self.peak_server_rss_gib, 3)
+        if self.peak_host_wired_gib is not None:
+            out["peak_host_wired_gib"] = round(self.peak_host_wired_gib, 2)
+        if self.peak_host_used_est_gib is not None:
+            out["peak_host_used_est_gib"] = round(self.peak_host_used_est_gib, 2)
+        return out
 
 
 def run_lab_gates(
@@ -417,199 +548,207 @@ def run_lab_gates(
         if isinstance(val, (int, float)) and val > 0:
             peak_memory_gb_seen = max(peak_memory_gb_seen or 0.0, float(val))
 
-    mem_before = capture_memory_snapshot(server_pid)
+    mem_before = capture_memory_snapshot(server_pid, root_url, api_key)
+    sampler = PeakMemorySampler(server_pid=server_pid, root_url=root_url, api_key=api_key, interval_s=2.0)
+    sampler.start()
     served: str | None = None
 
-    # 1. load
     try:
-        models_resp, load_s = request_json(root_url + "/v1/models", None, api_key, timeout=30)
-        models_data = models_resp.get("data") or []
-        served = select_served_model(models_data, model_hints)
-        ok["load"] = True
-        evidence["load"] = {
-            "served": served,
-            "available_models": [m.get("id") for m in models_data if isinstance(m, dict)],
-            "seconds": round(load_s, 3),
-        }
-    except Exception as e:
-        ok["load"] = False
-        evidence["load"] = {"error": repr(e)}
-        mem_after = capture_memory_snapshot(server_pid)
-        return _finalize_lab_result(ok, evidence, served, ctx, seqs, None, 0.0, peak_memory_gb_seen, mem_before, mem_after)
-
-    # 2. chat
-    try:
-        c, u, secs = lab_chat(root_url, served, [{"role": "user", "content": CHAT_PROMPT}], api_key)
-        note_peak(u.get("peak_memory_gb"))
-        msg = c.get("message") or {}
-        content = msg.get("content") or ""
-        finish = c.get("finish_reason")
-        ok["chat"] = bool(content.strip()) and finish == "stop"
-        evidence["chat"] = {
-            "content": content,
-            "finish_reason": finish,
-            "seconds": round(secs, 2),
-            "usage": u,
-        }
-    except Exception as e:
-        ok["chat"] = False
-        evidence["chat"] = {"error": repr(e)}
-
-    # 3. reasoning
-    try:
-        c, u, secs = lab_chat(root_url, served, [{"role": "user", "content": REASONING_PROMPT}], api_key)
-        note_peak(u.get("peak_memory_gb"))
-        msg = c.get("message") or {}
-        thinking = msg.get("reasoning_content") or msg.get("reasoning") or ""
-        content = msg.get("content") or ""
-        numbers = {int(n) for n in re.findall(r"\b\d+\b", content)}
-        ok["reasoning"] = bool(thinking.strip()) and (130 in numbers) and ("<think>" not in content)
-        evidence["reasoning"] = {
-            "thinking_chars": len(thinking),
-            "content": content[-200:],
-            "has_think_tag_in_content": "<think>" in content,
-            "seconds": round(secs, 2),
-            "usage": u,
-        }
-    except Exception as e:
-        ok["reasoning"] = False
-        evidence["reasoning"] = {"error": repr(e)}
-
-    # 4. tools (2-turn get_weather with random 8-hex code)
-    try:
-        tool_def = {
-            "type": "function",
-            "function": {
-                "name": "get_weather",
-                "description": "Current weather for a city",
-                "parameters": {
-                    "type": "object",
-                    "properties": {"city": {"type": "string"}},
-                    "required": ["city"],
-                },
-            },
-        }
-        msgs: list[dict] = [{"role": "user", "content": TOOLS_PROMPT}]
-        c1, u1, secs1 = lab_chat(root_url, served, msgs, api_key, tools=[tool_def])
-        note_peak(u1.get("peak_memory_gb"))
-        msg1 = c1.get("message") or {}
-        calls = msg1.get("tool_calls") or []
-        parsed_args: dict = {}
+        # 1. load
         try:
-            if calls:
-                raw_args = calls[0]["function"]["arguments"]
-                parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
-        except (ValueError, KeyError, TypeError):
-            parsed_args = {}
-        first_ok = (
-            bool(calls)
-            and (calls[0].get("function") or {}).get("name") == "get_weather"
-            and "paris" in str(parsed_args.get("city", "")).lower()
-        )
-        reply = ""
-        code = ""
-        second_meta: dict = {}
-        if first_ok:
-            code = secrets.token_hex(4)
-            msgs.append({"role": "assistant", "content": msg1.get("content") or "", "tool_calls": calls})
-            msgs.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": calls[0].get("id", "0"),
-                    "content": json.dumps({"city": "Paris", "temp_c": 17, "sky": "overcast", "code": code}),
-                }
-            )
-            c2, u2, secs2 = lab_chat(root_url, served, msgs, api_key, tools=[tool_def])
-            note_peak(u2.get("peak_memory_gb"))
-            msg2 = c2.get("message") or {}
-            reply = msg2.get("content") or ""
-            second_meta = {
-                "finish_reason": c2.get("finish_reason"),
-                "calls_again": len(msg2.get("tool_calls") or []),
-                "thinking_chars": len(msg2.get("reasoning_content") or msg2.get("reasoning") or ""),
-                "turn2_seconds": round(secs2, 2),
+            models_resp, load_s = request_json(root_url + "/v1/models", None, api_key, timeout=30)
+            models_data = models_resp.get("data") or []
+            served = select_served_model(models_data, model_hints)
+            ok["load"] = True
+            evidence["load"] = {
+                "served": served,
+                "available_models": [m.get("id") for m in models_data if isinstance(m, dict)],
+                "seconds": round(load_s, 3),
             }
-        ok["tools"] = first_ok and bool(code) and (code in reply)
-        evidence["tools"] = {
-            "turn1_ok": first_ok,
-            "call": calls[:1],
-            "code": code,
-            "reply": reply[-200:],
-            "turn1_seconds": round(secs1, 2),
-            **second_meta,
-        }
-    except Exception as e:
-        ok["tools"] = False
-        evidence["tools"] = {"error": repr(e)}
+        except Exception as e:
+            ok["load"] = False
+            evidence["load"] = {"error": _format_error(e)}
+            mem_peak = sampler.stop()
+            mem_after = capture_memory_snapshot(server_pid, root_url, api_key)
+            return _finalize_lab_result(
+                ok, evidence, served, ctx, seqs, None, 0.0, peak_memory_gb_seen, mem_before, mem_after, mem_peak
+            )
 
-    # 5. context (85% ctx cold filler + needle 58213)
-    prefill_tps: float | None = None
-    try:
-        ctx_prompt = build_context_prompt(ctx)
-        target = int(ctx * 0.85)
-        ctx_timeout = max(3600, int(target / 20))
-        dropped: list[float] = []
-        c_ctx, u_ctx, secs_ctx = None, None, 0.0
-        for attempt in range(3):
-            started = time.monotonic()
+        # 2. chat
+        try:
+            c, u, secs = lab_chat(root_url, served, [{"role": "user", "content": CHAT_PROMPT}], api_key)
+            note_peak(u.get("peak_memory_gb"))
+            msg = c.get("message") or {}
+            content = msg.get("content") or ""
+            finish = c.get("finish_reason")
+            ok["chat"] = bool(content.strip()) and finish == "stop"
+            evidence["chat"] = {
+                "content": content,
+                "finish_reason": finish,
+                "seconds": round(secs, 2),
+                "usage": u,
+            }
+        except Exception as e:
+            ok["chat"] = False
+            evidence["chat"] = {"error": _format_error(e)}
+
+        # 3. reasoning
+        try:
+            c, u, secs = lab_chat(root_url, served, [{"role": "user", "content": REASONING_PROMPT}], api_key)
+            note_peak(u.get("peak_memory_gb"))
+            msg = c.get("message") or {}
+            thinking = msg.get("reasoning_content") or msg.get("reasoning") or ""
+            content = msg.get("content") or ""
+            numbers = {int(n) for n in re.findall(r"\b\d+\b", content)}
+            ok["reasoning"] = bool(thinking.strip()) and (130 in numbers) and ("<think>" not in content)
+            evidence["reasoning"] = {
+                "thinking_chars": len(thinking),
+                "content": content[-200:],
+                "has_think_tag_in_content": "<think>" in content,
+                "seconds": round(secs, 2),
+                "usage": u,
+            }
+        except Exception as e:
+            ok["reasoning"] = False
+            evidence["reasoning"] = {"error": _format_error(e)}
+
+        # 4. tools (2-turn get_weather with random 8-hex code)
+        try:
+            tool_def = {
+                "type": "function",
+                "function": {
+                    "name": "get_weather",
+                    "description": "Current weather for a city",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"city": {"type": "string"}},
+                        "required": ["city"],
+                    },
+                },
+            }
+            msgs: list[dict] = [{"role": "user", "content": TOOLS_PROMPT}]
+            c1, u1, secs1 = lab_chat(root_url, served, msgs, api_key, tools=[tool_def])
+            note_peak(u1.get("peak_memory_gb"))
+            msg1 = c1.get("message") or {}
+            calls = msg1.get("tool_calls") or []
+            parsed_args: dict = {}
             try:
-                c_ctx, u_ctx, secs_ctx = lab_chat(
-                    root_url,
-                    served,
-                    [{"role": "user", "content": ctx_prompt}],
-                    api_key,
-                    timeout=ctx_timeout,
+                if calls:
+                    raw_args = calls[0]["function"]["arguments"]
+                    parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+            except (ValueError, KeyError, TypeError):
+                parsed_args = {}
+            first_ok = (
+                bool(calls)
+                and (calls[0].get("function") or {}).get("name") == "get_weather"
+                and "paris" in str(parsed_args.get("city", "")).lower()
+            )
+            reply = ""
+            code = ""
+            second_meta: dict = {}
+            if first_ok:
+                code = secrets.token_hex(4)
+                msgs.append({"role": "assistant", "content": msg1.get("content") or "", "tool_calls": calls})
+                msgs.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": calls[0].get("id", "0"),
+                        "content": json.dumps({"city": "Paris", "temp_c": 17, "sky": "overcast", "code": code}),
+                    }
                 )
-                break
-            except urllib.error.HTTPError:
-                raise
-            except (OSError, http.client.HTTPException) as exc:
-                if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
-                    raise
-                dropped.append(round(time.monotonic() - started, 1))
-                if attempt == 2:
-                    raise
-                time.sleep(5)
-        assert c_ctx is not None and u_ctx is not None
-        note_peak(u_ctx.get("peak_memory_gb"))
-        got_tokens = int(u_ctx.get("prompt_tokens") or 0)
-        ctx_content = (c_ctx.get("message") or {}).get("content") or ""
-        min_prompt_tokens = ctx * 0.6
-        ok["context"] = ("58213" in ctx_content) and (got_tokens >= min_prompt_tokens)
-        if not dropped and got_tokens > 0 and secs_ctx > 0:
-            prefill_tps = round(got_tokens / secs_ctx, 1)
-        ctx_ev: dict = {
-            "target_tokens": target,
-            "min_prompt_tokens": int(min_prompt_tokens),
-            "prompt_tokens": got_tokens,
-            "seconds": round(secs_ctx, 2),
-            "prefill_tps": prefill_tps,
-            "content": ctx_content,
-        }
-        if dropped:
-            ctx_ev["retried"] = len(dropped)
-            ctx_ev["dropped_s"] = dropped
-        if u_ctx.get("peak_memory_gb"):
-            ctx_ev["peak_memory_gb"] = u_ctx["peak_memory_gb"]
-            ctx_ev["peak_gib"] = round(u_ctx["peak_memory_gb"] * 1e9 / (2**30), 2)
-        evidence["context"] = ctx_ev
-    except Exception as e:
-        ok["context"] = False
-        evidence["context"] = {"error": repr(e)}
+                c2, u2, secs2 = lab_chat(root_url, served, msgs, api_key, tools=[tool_def])
+                note_peak(u2.get("peak_memory_gb"))
+                msg2 = c2.get("message") or {}
+                reply = msg2.get("content") or ""
+                second_meta = {
+                    "finish_reason": c2.get("finish_reason"),
+                    "calls_again": len(msg2.get("tool_calls") or []),
+                    "thinking_chars": len(msg2.get("reasoning_content") or msg2.get("reasoning") or ""),
+                    "turn2_seconds": round(secs2, 2),
+                }
+            ok["tools"] = first_ok and bool(code) and (code in reply)
+            evidence["tools"] = {
+                "turn1_ok": first_ok,
+                "call": calls[:1],
+                "code": code,
+                "reply": reply[-200:],
+                "turn1_seconds": round(secs1, 2),
+                **second_meta,
+            }
+        except Exception as e:
+            ok["tools"] = False
+            evidence["tools"] = {"error": _format_error(e)}
 
-    # 6. speed (streamed lighthouse story, first 30s, tokenizer-counted, >= 15.0 tok/s)
-    decode_tps = 0.0
-    try:
-        spd = lab_stream_speed(root_url, served, SPEED_PROMPT, api_key, window=speed_window)
-        note_peak(spd.get("peak_memory_gb"))
-        decode_tps = float(spd["tps"])
-        ok["speed"] = (decode_tps >= MIN_TPS) and (spd["counted"] == "tokenizer")
-        evidence["speed"] = spd
-    except Exception as e:
-        ok["speed"] = False
-        evidence["speed"] = {"error": repr(e)}
+        # 5. context (85% ctx cold filler + needle 58213)
+        prefill_tps: float | None = None
+        try:
+            ctx_prompt = build_context_prompt(ctx)
+            target = int(ctx * 0.85)
+            ctx_timeout = max(3600, int(target / 20))
+            dropped: list[float] = []
+            c_ctx, u_ctx, secs_ctx = None, None, 0.0
+            for attempt in range(3):
+                started = time.monotonic()
+                try:
+                    c_ctx, u_ctx, secs_ctx = lab_chat(
+                        root_url,
+                        served,
+                        [{"role": "user", "content": ctx_prompt}],
+                        api_key,
+                        timeout=ctx_timeout,
+                    )
+                    break
+                except urllib.error.HTTPError:
+                    raise
+                except (OSError, http.client.HTTPException) as exc:
+                    if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
+                        raise
+                    dropped.append(round(time.monotonic() - started, 1))
+                    if attempt == 2:
+                        raise
+                    time.sleep(5)
+            assert c_ctx is not None and u_ctx is not None
+            note_peak(u_ctx.get("peak_memory_gb"))
+            got_tokens = int(u_ctx.get("prompt_tokens") or 0)
+            ctx_content = (c_ctx.get("message") or {}).get("content") or ""
+            min_prompt_tokens = ctx * 0.6
+            ok["context"] = ("58213" in ctx_content) and (got_tokens >= min_prompt_tokens)
+            if not dropped and got_tokens > 0 and secs_ctx > 0:
+                prefill_tps = round(got_tokens / secs_ctx, 1)
+            ctx_ev: dict = {
+                "target_tokens": target,
+                "min_prompt_tokens": int(min_prompt_tokens),
+                "prompt_tokens": got_tokens,
+                "seconds": round(secs_ctx, 2),
+                "prefill_tps": prefill_tps,
+                "content": ctx_content,
+            }
+            if dropped:
+                ctx_ev["retried"] = len(dropped)
+                ctx_ev["dropped_s"] = dropped
+            if u_ctx.get("peak_memory_gb"):
+                ctx_ev["peak_memory_gb"] = u_ctx["peak_memory_gb"]
+                ctx_ev["peak_gib"] = round(u_ctx["peak_memory_gb"] * 1e9 / (2**30), 2)
+            evidence["context"] = ctx_ev
+        except Exception as e:
+            ok["context"] = False
+            evidence["context"] = {"error": _format_error(e)}
 
-    mem_after = capture_memory_snapshot(server_pid)
+        # 6. speed (streamed lighthouse story, first 30s, tokenizer-counted, >= 15.0 tok/s)
+        decode_tps = 0.0
+        try:
+            spd = lab_stream_speed(root_url, served, SPEED_PROMPT, api_key, window=speed_window)
+            note_peak(spd.get("peak_memory_gb"))
+            decode_tps = float(spd["tps"])
+            ok["speed"] = (decode_tps >= MIN_TPS) and (spd["counted"] == "tokenizer")
+            evidence["speed"] = spd
+        except Exception as e:
+            ok["speed"] = False
+            evidence["speed"] = {"error": _format_error(e)}
+    finally:
+        mem_peak = sampler.stop()
+
+    mem_after = capture_memory_snapshot(server_pid, root_url, api_key)
     return _finalize_lab_result(
         ok,
         evidence,
@@ -621,6 +760,7 @@ def run_lab_gates(
         peak_memory_gb_seen,
         mem_before,
         mem_after,
+        mem_peak,
     )
 
 
@@ -635,10 +775,13 @@ def _finalize_lab_result(
     peak_memory_gb: float | None,
     mem_before: dict,
     mem_after: dict,
+    mem_peak: dict | None = None,
 ) -> dict:
     passed_gates = [g for g in GATES if ok.get(g)]
     all_passed = len(passed_gates) == len(GATES)
     memory: dict = {"before": mem_before, "after": mem_after}
+    if mem_peak:
+        memory["peak"] = mem_peak
     if peak_memory_gb is not None:
         memory["timings_peak_memory_gb"] = round(peak_memory_gb, 3)
         memory["timings_peak_memory_gib"] = round(peak_memory_gb * 1e9 / (2**30), 2)
@@ -833,6 +976,17 @@ def render_markdown_card(record: dict) -> str:
             lines.append(
                 f"- **Server timings peak_memory:** {mem['timings_peak_memory_gb']} GB "
                 f"({mem.get('timings_peak_memory_gib')} GiB)"
+            )
+        peak = mem.get("peak") or {}
+        if peak.get("peak_server_footprint_gib") is not None:
+            lines.append(
+                f"- **Server peak footprint (Metal + CPU):** {peak['peak_server_footprint_gib']} GiB "
+                f"(sampled {peak.get('samples', 0)}x)"
+            )
+        if peak.get("peak_host_wired_gib") is not None:
+            lines.append(
+                f"- **Host peak memory:** {peak.get('peak_host_used_est_gib', 'n/a')} GiB used est / "
+                f"{peak['peak_host_wired_gib']} GiB wired"
             )
         after = mem.get("after") or {}
         host = after.get("host") or {}
