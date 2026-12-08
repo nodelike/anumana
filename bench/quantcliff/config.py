@@ -1,0 +1,362 @@
+"""Pinned configuration, pricing, budget guards, and API key loading for QuantCliff-128K."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+# Pinned Anthropic Claude 5.5 API model IDs and request headers
+OPUS_MODEL = "claude-opus-5-5"
+SONNET_MODEL = "claude-sonnet-5-5"
+HAIKU_MODEL = "claude-haiku-5-5"
+
+PINNED_MODELS = (OPUS_MODEL, SONNET_MODEL, HAIKU_MODEL)
+
+ANTHROPIC_API_BASE = "https://api.anthropic.com/v1"
+ANTHROPIC_API_VERSION = "2026-10-21"
+INFERENCE_GEO = "global"
+USER_AGENT = "benchnode-quantcliff/1"
+
+# 1-hour prompt caching (512-token minimum on Claude 5.5 models)
+PROMPT_CACHE_TTL = "1h"
+PROMPT_CACHE_CONTROL = {"type": "ephemeral", "ttl": PROMPT_CACHE_TTL}
+MIN_CACHEABLE_TOKENS = 512
+MIN_SHARED_SYSTEM_TOKENS = 600
+
+# Strict evaluation-only compliance markers (Anthropic Dec 8, 2026 AUP)
+EVAL_ONLY_FLAG = True
+EVAL_ONLY_CANARY = "QUANTCLIFF_128K_EVAL_ONLY_CANARY_202612"
+EVAL_ONLY_LICENSE_NOTICE = (
+    "Evaluation and diagnostic benchmark only (eval_only: true). "
+    "Canary: QUANTCLIFF_128K_EVAL_ONLY_CANARY_202612. "
+    "Prohibited for AI model training, fine-tuning, or distillation."
+)
+
+# Tokenizer and caching cost adjustments
+TOKENIZER_INFLATION_FACTOR = 1.3
+CACHE_READ_DISCOUNT = 0.05
+CACHE_WRITE_1H_MULTIPLIER = 2.0
+
+# Hard budget guards (USD)
+CREDIT_TOTAL_USD = 200.00
+BUDGET_BUFFER_USD = 8.00
+DEFAULT_FULL_BUDGET_USD = 192.00
+DEFAULT_SMOKE_BUDGET_USD = 3.50
+
+# Context buckets and needle depths for Pillar 2 (kv128k_repo)
+KV128K_BUCKETS = (16384, 32768, 65536, 131072)
+KV128K_NEEDLE_DEPTHS = (0.10, 0.35, 0.65, 0.90)
+KV128K_TOLERANCE_RATIO = 0.03
+
+# Default paths
+DEFAULT_KEY_FILE = Path.home() / ".config" / "benchnode" / "anthropic.key"
+DEFAULT_STATE_DIR = Path("results") / "quantcliff"
+
+
+@dataclass(frozen=True)
+class ModelBatchPricing:
+    """Batch API pricing (already 50% off standard rates) in USD per 1M tokens."""
+
+    model_id: str
+    input_per_mtok_usd: float
+    output_per_mtok_usd: float
+    cache_read_multiplier: float = CACHE_READ_DISCOUNT
+    cache_write_1h_multiplier: float = CACHE_WRITE_1H_MULTIPLIER
+
+    @property
+    def cache_read_per_mtok_usd(self) -> float:
+        return self.input_per_mtok_usd * self.cache_read_multiplier
+
+    @property
+    def cache_write_1h_per_mtok_usd(self) -> float:
+        return self.input_per_mtok_usd * self.cache_write_1h_multiplier
+
+
+# Exact 50%-off Batch pricing table matching blueprint allocation ($192.00 planned)
+BATCH_PRICING: dict[str, ModelBatchPricing] = {
+    OPUS_MODEL: ModelBatchPricing(
+        model_id=OPUS_MODEL,
+        input_per_mtok_usd=2.00,
+        output_per_mtok_usd=10.00,
+    ),
+    SONNET_MODEL: ModelBatchPricing(
+        model_id=SONNET_MODEL,
+        input_per_mtok_usd=1.00,
+        output_per_mtok_usd=5.00,
+    ),
+    HAIKU_MODEL: ModelBatchPricing(
+        model_id=HAIKU_MODEL,
+        input_per_mtok_usd=0.10,
+        output_per_mtok_usd=0.40,
+    ),
+}
+
+
+@dataclass(frozen=True)
+class WorkloadTier:
+    """Pinned model, effort, call volume, and token budgets per QuantCliff workload."""
+
+    workload_id: str
+    pillar: str
+    subtier: str
+    model: str
+    effort: str
+    planned_calls: int
+    target_gold: int
+    est_base_output_tokens: int
+    max_tokens: int
+    description: str
+
+    @property
+    def est_inflated_output_tokens(self) -> int:
+        return int(round(self.est_base_output_tokens * TOKENIZER_INFLATION_FACTOR))
+
+
+# Explicit effort and call plan matching the 3-tier hybrid ($192.00 target)
+WORKLOAD_TIERS: dict[str, WorkloadTier] = {
+    "precision_code": WorkloadTier(
+        workload_id="precision_code",
+        pillar="precision_code",
+        subtier="core",
+        model=OPUS_MODEL,
+        effort="high",
+        planned_calls=1100,
+        target_gold=900,
+        est_base_output_tokens=3231,
+        max_tokens=8192,
+        description="Python, Rust, SQLite SQL, C bit-level precision, boundary, and concurrency traps with 2 mutants",
+    ),
+    "kv128k_skeleton": WorkloadTier(
+        workload_id="kv128k_skeleton",
+        pillar="kv128k_repo",
+        subtier="skeleton",
+        model=OPUS_MODEL,
+        effort="medium",
+        planned_calls=850,
+        target_gold=700,
+        est_base_output_tokens=2923,
+        max_tokens=8192,
+        description="Multi-file cross-file needle invariant bug skeletons with tests and 2 mutants",
+    ),
+    "kv128k_distractor": WorkloadTier(
+        workload_id="kv128k_distractor",
+        pillar="kv128k_repo",
+        subtier="distractor",
+        model=SONNET_MODEL,
+        effort="low",
+        planned_calls=1600,
+        target_gold=0,
+        est_base_output_tokens=3679,
+        max_tokens=6144,
+        description="Domain-matched realistic synthetic codebase distractor modules",
+    ),
+    "kv128k_decoy": WorkloadTier(
+        workload_id="kv128k_decoy",
+        pillar="kv128k_repo",
+        subtier="decoy",
+        model=SONNET_MODEL,
+        effort="low",
+        planned_calls=700,
+        target_gold=0,
+        est_base_output_tokens=3679,
+        max_tokens=6144,
+        description="Adversarial near-miss decoy modules sharing vocabulary without matching target invariants",
+    ),
+    "tool_recovery_hard": WorkloadTier(
+        workload_id="tool_recovery_hard",
+        pillar="tool_recovery",
+        subtier="stateful_trap",
+        model=OPUS_MODEL,
+        effort="medium",
+        planned_calls=550,
+        target_gold=450,
+        est_base_output_tokens=2615,
+        max_tokens=6144,
+        description="Multi-turn stateful tool-calling failure recovery traps (429/500, partial pagination, stale ETag)",
+    ),
+    "tool_recovery_schema": WorkloadTier(
+        workload_id="tool_recovery_schema",
+        pillar="tool_recovery",
+        subtier="strict_schema",
+        model=SONNET_MODEL,
+        effort="medium",
+        planned_calls=550,
+        target_gold=450,
+        est_base_output_tokens=2154,
+        max_tokens=6144,
+        description="Strict JSON/XML schema, sibling-tool disambiguation, and quoted <function= traps",
+    ),
+    "spec_decode_suite": WorkloadTier(
+        workload_id="spec_decode_suite",
+        pillar="spec_decode_suite",
+        subtier="long_output",
+        model=SONNET_MODEL,
+        effort="medium",
+        planned_calls=600,
+        target_gold=500,
+        est_base_output_tokens=2000,
+        max_tokens=12288,
+        description="Long-output (2K-8K token) deterministic refactors, migrations, and protocol implementations",
+    ),
+    "qa_critic": WorkloadTier(
+        workload_id="qa_critic",
+        pillar="qa_critic",
+        subtier="audit",
+        model=HAIKU_MODEL,
+        effort="low",
+        planned_calls=3650,
+        target_gold=0,
+        est_base_output_tokens=769,
+        max_tokens=2048,
+        description="Automated spec ambiguity, leakage, edge-case depth, and eval-only compliance critic",
+    ),
+    "repair_opus": WorkloadTier(
+        workload_id="repair_opus",
+        pillar="repair",
+        subtier="opus_repair",
+        model=OPUS_MODEL,
+        effort="medium",
+        planned_calls=150,
+        target_gold=0,
+        est_base_output_tokens=3077,
+        max_tokens=8192,
+        description="Targeted Opus repair pass for Gate 1/2/QA near-misses",
+    ),
+    "repair_sonnet": WorkloadTier(
+        workload_id="repair_sonnet",
+        pillar="repair",
+        subtier="sonnet_repair",
+        model=SONNET_MODEL,
+        effort="medium",
+        planned_calls=100,
+        target_gold=0,
+        est_base_output_tokens=2500,
+        max_tokens=8192,
+        description="Targeted Sonnet repair pass for Gate 1/2/QA near-misses",
+    ),
+}
+
+
+# Named wave schedules mapping wave name -> dict[workload_id, call_count]
+WAVE_PROFILES: dict[str, dict[str, int]] = {
+    # Wave 0 Smoke: 30 Opus + 30 Sonnet + 30 Haiku = 90 calls (<= $3.50)
+    "wave0-smoke": {
+        "precision_code": 10,
+        "kv128k_skeleton": 10,
+        "tool_recovery_hard": 10,
+        "kv128k_distractor": 10,
+        "tool_recovery_schema": 10,
+        "spec_decode_suite": 10,
+        "qa_critic": 30,
+    },
+    # Wave 1 All: all 4 generation pillars in parallel chunks
+    "wave1-all": {
+        "precision_code": 1100,
+        "kv128k_skeleton": 850,
+        "kv128k_distractor": 1600,
+        "kv128k_decoy": 700,
+        "tool_recovery_hard": 550,
+        "tool_recovery_schema": 550,
+        "spec_decode_suite": 600,
+    },
+    # Granular Wave 1 sub-waves aligned with the 7-day plan
+    "wave1-p1": {"precision_code": 1100},
+    "wave1-p2-distractors": {"kv128k_distractor": 1600, "kv128k_decoy": 700},
+    "wave1-p2-skeletons": {"kv128k_skeleton": 850},
+    "wave1-p3": {"tool_recovery_hard": 550, "tool_recovery_schema": 550},
+    "wave1-p4": {"spec_decode_suite": 600},
+    # Wave 2: QA Critic + targeted repair reserve
+    "wave2-qa-repair": {
+        "qa_critic": 3650,
+        "repair_opus": 150,
+        "repair_sonnet": 100,
+    },
+    # Full planned budget projection across all waves
+    "full-plan": {
+        "precision_code": 1100,
+        "kv128k_skeleton": 850,
+        "kv128k_distractor": 1600,
+        "kv128k_decoy": 700,
+        "tool_recovery_hard": 550,
+        "tool_recovery_schema": 550,
+        "spec_decode_suite": 600,
+        "qa_critic": 3650,
+        "repair_opus": 150,
+        "repair_sonnet": 100,
+    },
+}
+
+
+def default_budget_for_wave(wave: str) -> float:
+    """Return the default hard USD budget guard for a named wave."""
+    if wave == "wave0-smoke":
+        return DEFAULT_SMOKE_BUDGET_USD
+    return DEFAULT_FULL_BUDGET_USD
+
+
+def estimate_text_tokens(text: str, *, apply_inflation: bool = True) -> int:
+    """Deterministic Claude 5.5 token count estimate with optional 1.3x inflation."""
+    if not text:
+        return 0
+    # Base ~4 chars/token floor combined with word count heuristic
+    base = max(len(text) / 4.0, len(text.split()) * 1.25)
+    if apply_inflation:
+        base *= TOKENIZER_INFLATION_FACTOR
+    return max(1, int(round(base)))
+
+
+def load_anthropic_api_key(
+    *,
+    env: dict[str, str] | None = None,
+    key_file: Path | None = None,
+) -> str:
+    """Load ANTHROPIC_API_KEY from env or ~/.config/benchnode/anthropic.key without logging it."""
+    env_map = os.environ if env is None else env
+    raw = (env_map.get("ANTHROPIC_API_KEY") or "").strip()
+    if raw:
+        return raw
+
+    path = DEFAULT_KEY_FILE if key_file is None else Path(key_file)
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            candidate = line.strip()
+            if not candidate or candidate.startswith("#"):
+                continue
+            if candidate.startswith("ANTHROPIC_API_KEY="):
+                candidate = candidate.split("=", 1)[1].strip().strip('"').strip("'")
+            if candidate:
+                return candidate
+
+    raise RuntimeError(
+        "ANTHROPIC_API_KEY is not set in environment and no key was found at "
+        f"{path}. Export ANTHROPIC_API_KEY or write the key to {path} (chmod 600)."
+    )
+
+
+def redact_secret(text: str, secret: str | None) -> str:
+    """Scrub any accidental occurrence of an API key from error or log strings."""
+    if not secret:
+        return text
+    return text.replace(secret, "[REDACTED_API_KEY]")
+
+
+def compute_usage_cost_usd(
+    model: str,
+    *,
+    uncached_input_tokens: int,
+    cache_write_1h_tokens: int = 0,
+    cache_read_tokens: int = 0,
+    output_tokens: int = 0,
+) -> float:
+    """Compute exact Batch USD cost for a single model's token counters."""
+    pricing = BATCH_PRICING.get(model)
+    if pricing is None:
+        raise ValueError(f"Unsupported or unpinned model ID: {model!r}")
+    cost = (
+        (uncached_input_tokens / 1_000_000.0) * pricing.input_per_mtok_usd
+        + (cache_write_1h_tokens / 1_000_000.0) * pricing.cache_write_1h_per_mtok_usd
+        + (cache_read_tokens / 1_000_000.0) * pricing.cache_read_per_mtok_usd
+        + (output_tokens / 1_000_000.0) * pricing.output_per_mtok_usd
+    )
+    return round(cost, 6)
