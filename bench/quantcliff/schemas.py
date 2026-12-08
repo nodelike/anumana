@@ -1031,9 +1031,14 @@ def normalize_to_parquet_row(
         "expected_failure_mode",
         "invariants",
         "repo_name",
+        "qa_pass",
+        "qa_issues",
+        "qa_audited",
     ):
         if mkey in record and record[mkey] is not None and mkey not in meta:
             meta[mkey] = record[mkey]
+    if "qa_score" in record and "qa_audited" not in meta:
+        meta["qa_audited"] = record["qa_score"] is not None
     if extra_metadata:
         meta.update(extra_metadata)
 

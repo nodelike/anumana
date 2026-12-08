@@ -328,7 +328,11 @@ def export_dataset(
                 split="full",
                 source_model=str(rec.get("source_model") or ""),
                 mutation_kill_rate=float(rec.get("mutation_kill_rate", 1.0)),
-                qa_score=float(rec.get("qa_score", 5.0)),
+                qa_score=float(
+                    0.0
+                    if ("qa_score" in rec and rec["qa_score"] is None)
+                    else rec.get("qa_score", 5.0)
+                ),
                 context_bucket_tokens=int(rec.get("context_bucket_tokens") or 0),
                 measured_prompt_tokens=int(rec.get("measured_prompt_tokens") or 0),
                 tokenizer_name=str(rec.get("tokenizer_name") or "qwen4_fallback_regex_v1"),
