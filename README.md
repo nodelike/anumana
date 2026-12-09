@@ -6,7 +6,13 @@
 
 `QuantCliff-128K` is a 2,632-task, 100% deterministic sandbox-verified benchmark (with a stratified 300-task `QuantCliff-Lite-300` calibration suite) built to expose where 3-bit and 4-bit quantization and 128K KV cache compression actually fail across four pillars: `precision_code`, `kv128k_repo` (exact Qwen4 tokenizer lengths up to 128K), `tool_recovery`, and `spec_decode_suite`.
 
-Harness and verifiers live under `bench/quantcliff/` (standalone `nodelike/QuantCliff-128K` repo and public Hugging Face dataset publishing alongside full BF16 vs quantized calibration results).
+- **Standalone Harness & Leaderboard:** [github.com/nodelike/QuantCliff-128K](https://github.com/nodelike/QuantCliff-128K) (mirrored under `bench/quantcliff/`)
+- **Public Dataset (CC-BY-4.0, `eval_only: true`):** [huggingface.co/datasets/nodelike/QuantCliff-128K](https://huggingface.co/datasets/nodelike/QuantCliff-128K)
+
+**Live `Qwen/Qwen4-35B-A3B` calibration (`QuantCliff-Lite-300`, 300/300 vs 300/300, 0 infra aborts):**
+- BF16 on GCP G4 96GB scored **65.7% (197/300)** vs 3-bit `oQ3e-mtp` (`KV-affine8`) on Apple M5 32GB at **66.0% (198/300)** (`+0.3 pp` aggregate).
+- Aggregate parity masks **37/300 (12.3%) paired task-outcome flips** (`18` BF16-only regressions, `19` oQ3e-only improvements), with `spec_decode_suite` dropping **-9.4 pp (37.5% relative)** from **25.0% (8/32)** to **15.6% (5/32)**.
+- On `kv128k_repo`, `oQ3e-mtp` (`KV-affine8`) held **94.8% (73/77)** overall and **94.7% (18/19)** at 128K (vs BF16 `92.2%` overall, `84.2%` at 128K; servers require `--max-model-len 147456`).
 
 ## Frontier Drop Radar (`bench/radar.py`)
 
