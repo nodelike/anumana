@@ -850,6 +850,7 @@ def evaluate_hf_action_tags(
     dspark_repos: list[dict[str, Any]],
     openrouter_models: list[dict[str, Any]],
     aa_models: list[dict[str, Any]],
+    require_verified_pr_count: bool = False,
 ) -> dict[str, Any]:
     """Compute crisp action tags and metadata for one surviving HF model."""
     repo_id = str(model.get("id") or "")
@@ -886,9 +887,11 @@ def evaluate_hf_action_tags(
 
     action_tags: list[str] = []
     if needs_engine_check:
-        if exl3_checked and not exl3_supported and (exl3_pr_count is None or exl3_pr_count == 0):
+        exl3_no_open_pr = (exl3_pr_count == 0) if require_verified_pr_count else (exl3_pr_count is None or exl3_pr_count == 0)
+        omlx_no_open_pr = (omlx_pr_count == 0) if require_verified_pr_count else (omlx_pr_count is None or omlx_pr_count == 0)
+        if exl3_checked and not exl3_supported and exl3_no_open_pr:
             action_tags.append("ENGINE-PR:exllamav3")
-        if omlx_checked and not omlx_supported and (omlx_pr_count is None or omlx_pr_count == 0):
+        if omlx_checked and not omlx_supported and omlx_no_open_pr:
             action_tags.append("ENGINE-PR:omlx")
 
     quantcliff_priority = None
@@ -1324,6 +1327,7 @@ def collect_live_signals(
             dspark_repos=dspark_repos,
             openrouter_models=openrouter_models,
             aa_models=aa_models,
+            require_verified_pr_count=bool(gh_token),
         )
         if alert["tags"]:
             hf_alerts.append(alert)

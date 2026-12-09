@@ -387,6 +387,23 @@ class TestEngineParsersAndActionTags(unittest.TestCase):
         self.assertIn("ENGINE-PR:exllamav3", a_tier0["tags"])
         self.assertNotIn("ENGINE-PR:omlx", a_tier0["tags"])
 
+        # 6. Rate-limited GitHub PR check (require_verified_pr_count=True with None) must fail closed
+        a_rate_limited = radar.evaluate_hf_action_tags(
+            qwen,
+            full_config={"model_type": "qwen4_moe", "mtp_num_hidden_layers": 1, "max_position_embeddings": 1048576},
+            exl3_tokens=exl3_tokens,
+            mlx_models=mlx_models,
+            omlx_patches=omlx_patches,
+            exl3_pr_count=None,
+            omlx_pr_count=None,
+            dflash_repos=dflash_repos,
+            dspark_repos=dspark_repos,
+            openrouter_models=openrouter_models,
+            aa_models=[],
+            require_verified_pr_count=True,
+        )
+        self.assertEqual(a_rate_limited["tags"], ["QUANTCLIFF"])
+
     def test_upstream_pr_leak_filtering_and_dedup(self) -> None:
         raw_prs = [
             {
