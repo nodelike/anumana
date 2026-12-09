@@ -1,15 +1,6 @@
 # Anumana
 
-> *Anumana* (classical Sanskrit: *inference*): open local-AI inference research, empirical benchmarks, model drop radar, verified consumer-hardware recipes, and upstream engine engineering by [`nodelike`](https://github.com/nodelike).
-
-## Upstream Engine Contributions
-
-| Repository | PR | Scope | Verified Result | Status |
-| :--- | :--- | :--- | :--- | :--- |
-| `turboderp-org/exllamav3` | [#713](https://github.com/turboderp-org/exllamav3/pull/713) | Looped-target DFlash2 (`Inkling 2 Mini`), `selector_softcap_mode`, autosplit tap budgeting, unpadded vocab clamping | **1.62x** on L4 (`50.0 -> 80.9 tok/s`), **2.76x** on RX 9070 XT (`71.4 -> 196.9 tok/s`) | **MERGED** |
-| `turboderp-org/exllamav3` | [#722](https://github.com/turboderp-org/exllamav3/pull/722) | `NanbeigeForCausalLM` (22x2 looped transformer) + `Nanbeige4.3-3B-Dflash2` support | **64/64** exact HF FP16 parity, **3.19x** c1 (`16.89 -> 53.95 tok/s`) & **2.62x** c3 (`136.56 tok/s`, 768/768 exact) on L4 | OPEN |
-| `jundot/omlx` | [#6236](https://github.com/jundot/omlx/pull/6236) | Fix quoted `<function=` in prose triggering false XML tool-call parsing | 1,746 tests passing, CI green | OPEN |
-| `sybil-solutions/local-ai-registry` | [#685](https://github.com/sybil-solutions/local-ai-registry/pull/685) | Verified Apple M5 32 GB `Qwen4-35B-A3B` `oQ3e-mtp` 128K launch config | **927 tok/s** cold prefill, **46.8 tok/s** decode, 6/6 gates PASS | OPEN |
+> *Anumana* (classical Sanskrit: *inference*): open local-AI inference lab, benchmarks, model drop radar, and verified consumer-hardware recipes.
 
 ## Flagship Benchmark: `QuantCliff-128K`
 
