@@ -19,6 +19,7 @@ from .batch_client import (
     parse_batch_result_line,
     reconcile_submitting_intents,
     submit_wave,
+    uses_strict_worst_case_budget,
 )
 from .config import (
     DEFAULT_FULL_BUDGET_USD,
@@ -149,19 +150,34 @@ def _extract_candidate_records(raw_rows: list[dict[str, Any]]) -> tuple[list[dic
 
 def cmd_estimate(args: argparse.Namespace) -> int:
     max_usd = default_budget_for_wave(args.wave) if args.max_usd is None else float(args.max_usd)
+    if max_usd <= 0:
+        print(
+            f"ERROR: --max-budget-usd must be > 0, got ${max_usd:.4f}.",
+            file=sys.stderr,
+        )
+        return 2
+    qa_candidates = _load_jsonl(Path(args.qa_input)) if getattr(args, "qa_input", None) else None
     items = build_wave_requests(
         args.wave,
         limit_per_workload=args.limit_per_workload,
-        allow_synthetic_for_estimate=True,
+        qa_candidates=qa_candidates,
+        allow_synthetic_for_estimate=(qa_candidates is None),
     )
     est = estimate_requests_cost(items, cache_hit_rate=args.cache_hit_rate)
+    strict_worst = uses_strict_worst_case_budget(args.wave, items)
+    guarded_usd = (
+        max(float(est["total_projected_usd"]), float(est["total_worst_case_max_tokens_usd"]))
+        if strict_worst
+        else float(est["total_projected_usd"])
+    )
     if args.json:
-        print(json.dumps({"wave": args.wave, "max_usd": max_usd, "estimate": est}, indent=2))
+        print(json.dumps({"wave": args.wave, "max_usd": max_usd, "guarded_usd": guarded_usd, "estimate": est}, indent=2))
     else:
         print(format_cost_estimate(est, max_usd=max_usd, wave=args.wave))
-    if est["total_projected_usd"] > max_usd:
+    if guarded_usd > max_usd:
         print(
-            f"ERROR: Projected spend ${est['total_projected_usd']:.4f} exceeds ceiling ${max_usd:.2f}.",
+            f"ERROR: Guarded spend ${guarded_usd:.4f} (projected=${est['total_projected_usd']:.4f}, "
+            f"worst_case=${est['total_worst_case_max_tokens_usd']:.4f}) exceeds ceiling ${max_usd:.2f}.",
             file=sys.stderr,
         )
         return 2
@@ -169,6 +185,9 @@ def cmd_estimate(args: argparse.Namespace) -> int:
 
 
 def cmd_submit(args: argparse.Namespace) -> int:
+    if args.dry_run_manifest and not args.dry_run:
+        print("ERROR: --dry-run-manifest requires --dry-run.", file=sys.stderr)
+        return 2
     qa_candidates = _load_jsonl(Path(args.qa_input)) if args.qa_input else None
     repair_items = None
     if args.repair_input:
@@ -196,6 +215,7 @@ def cmd_submit(args: argparse.Namespace) -> int:
             reconcile=args.reconcile,
             qa_candidates=qa_candidates,
             repair_items=repair_items,
+            dry_run_manifest_path=args.dry_run_manifest,
         )
     except BudgetExceededError as exc:
         print(f"BUDGET GUARD BLOCKED SUBMISSION: {exc}", file=sys.stderr)
@@ -209,6 +229,8 @@ def cmd_submit(args: argparse.Namespace) -> int:
 
     if args.dry_run:
         print(format_cost_estimate(res["estimate"], max_usd=res["max_usd"], wave=args.wave))
+        if res.get("manifest_path"):
+            print(f"\nWrote offline dry-run manifest: {res['manifest_path']}")
         print(f"\nDry run complete: {res['chunk_count']} chunk(s) planned. No API calls were made.")
         return 0
 
@@ -382,10 +404,13 @@ def cmd_qa_merge(args: argparse.Namespace) -> int:
             missing_qa += 1
             continue
         qa_score = round((int(q["spec_clarity"]) + int(q["no_leakage"]) + int(q["edge_case_depth"])) / 3.0, 2)
+        qa_passed = bool(q["pass_qa"] is True and q["eval_only_compliant"] is True)
         enriched = dict(task)
         enriched["qa_score"] = qa_score
+        enriched["qa_pass"] = qa_passed
+        enriched["qa_issues"] = list(q.get("issues") or [])
         enriched["qa_audit"] = q
-        if q["pass_qa"] is True and q["eval_only_compliant"] is True:
+        if qa_passed:
             passed_out.append(enriched)
         else:
             diags = [f"qa issue: {iss}" for iss in (q.get("issues") or [])]
@@ -399,7 +424,7 @@ def cmd_qa_merge(args: argparse.Namespace) -> int:
             repair_out.append(
                 {
                     "task_id": tid,
-                    "task": task,
+                    "task": enriched,
                     "diagnostics": diags,
                     "tier": _infer_repair_tier(task),
                     "repairable": True,
@@ -579,9 +604,17 @@ def build_parser() -> argparse.ArgumentParser:
     # estimate
     p_est = sub.add_parser("estimate", help="Dry-run token and USD cost estimator per wave/pillar")
     p_est.add_argument("--wave", default="wave0-smoke", choices=sorted(WAVE_PROFILES))
-    p_est.add_argument("--max-usd", type=float, default=None, help="Budget cap in USD")
+    p_est.add_argument(
+        "--max-usd",
+        "--max-budget-usd",
+        dest="max_usd",
+        type=float,
+        default=None,
+        help="Hard budget cap in USD (default: wave-specific guard, e.g. 2.10 for wave2-v11-qa-sweep)",
+    )
     p_est.add_argument("--cache-hit-rate", type=float, default=0.90)
     p_est.add_argument("--limit-per-workload", type=int, default=None)
+    p_est.add_argument("--qa-input", default=None, help="Optional verified task JSONL for exact QA cost estimate")
     p_est.add_argument("--json", action="store_true")
     p_est.set_defaults(func=cmd_estimate)
 
@@ -589,14 +622,26 @@ def build_parser() -> argparse.ArgumentParser:
     p_sub = sub.add_parser("submit", help="Submit a wave to Anthropic Message Batches with budget guard")
     p_sub.add_argument("--wave", default="wave0-smoke", choices=sorted(WAVE_PROFILES))
     p_sub.add_argument("--dry-run", action="store_true", help="Estimate and validate without submitting")
-    p_sub.add_argument("--max-usd", type=float, default=None, help="Hard per-wave spend ceiling in USD")
+    p_sub.add_argument(
+        "--dry-run-manifest",
+        default=None,
+        help="Optional JSON output path to dump full offline dry-run payload manifest (requires --dry-run)",
+    )
+    p_sub.add_argument(
+        "--max-usd",
+        "--max-budget-usd",
+        dest="max_usd",
+        type=float,
+        default=None,
+        help="Hard per-wave spend ceiling in USD (default: wave-specific guard, e.g. 2.10 for wave2-v11-qa-sweep)",
+    )
     p_sub.add_argument("--global-max-usd", type=float, default=DEFAULT_FULL_BUDGET_USD, help="Cumulative ceiling across all waves")
     p_sub.add_argument("--chunk-size", type=int, default=500, help="Max requests per parallel batch chunk")
     p_sub.add_argument("--state-dir", default=str(DEFAULT_STATE_DIR))
     p_sub.add_argument("--limit-per-workload", type=int, default=None)
     p_sub.add_argument("--force", action="store_true", help="Re-submit chunks already present in ledger")
     p_sub.add_argument("--reconcile", action="store_true", help="Reconcile pending 'submitting' intents via GET /messages/batches first")
-    p_sub.add_argument("--qa-input", default=None, help="Verified task JSONL for wave2-qa-repair")
+    p_sub.add_argument("--qa-input", default=None, help="Verified task JSONL for wave2-qa-repair or wave2-v11-qa-sweep")
     p_sub.add_argument("--repair-input", default=None, help="Failed near-miss JSONL for wave2-qa-repair")
     p_sub.set_defaults(func=cmd_submit)
 

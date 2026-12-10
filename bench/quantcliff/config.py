@@ -50,6 +50,7 @@ BUDGET_BUFFER_USD = 8.00
 DEFAULT_FULL_BUDGET_USD = 192.00
 DEFAULT_SMOKE_BUDGET_USD = 3.50
 DEFAULT_RECHECK_BUDGET_USD = 2.00
+DEFAULT_V11_QA_SWEEP_BUDGET_USD = 2.10
 
 # Context buckets and needle depths for Pillar 2 (kv128k_repo)
 KV128K_BUCKETS = (16384, 32768, 65536, 131072)
@@ -144,6 +145,7 @@ class WorkloadTier:
     est_base_output_tokens: int
     max_tokens: int
     description: str
+    thinking_type: str = "adaptive"
 
     @property
     def est_inflated_output_tokens(self) -> int:
@@ -242,11 +244,12 @@ WORKLOAD_TIERS: dict[str, WorkloadTier] = {
         subtier="audit",
         model=HAIKU_MODEL,
         effort="low",
-        planned_calls=2500,
+        planned_calls=2632,
         target_gold=0,
         est_base_output_tokens=1060,
-        max_tokens=4096,
-        description="Automated spec ambiguity, leakage, edge-case depth, and eval-only compliance critic",
+        max_tokens=1536,
+        description="Pillar-aware spec ambiguity, leakage, edge-case depth, and eval-only compliance critic",
+        thinking_type="disabled",
     ),
     "repair_opus": WorkloadTier(
         workload_id="repair_opus",
@@ -316,6 +319,10 @@ WAVE_PROFILES: dict[str, dict[str, int]] = {
         "repair_opus": 110,
         "repair_sonnet": 70,
     },
+    # Wave 2 v1.1: Final kishore.sensei pillar-aware Haiku QA hygiene sweep (all 2,632 rows, <= $2.10 hard cap)
+    "wave2-v11-qa-sweep": {
+        "qa_critic": 2632,
+    },
     # Full planned budget projection across all waves
     "full-plan": {
         "precision_code": 950,
@@ -338,6 +345,8 @@ def default_budget_for_wave(wave: str) -> float:
         return DEFAULT_SMOKE_BUDGET_USD
     if wave == "wave0-recheck":
         return DEFAULT_RECHECK_BUDGET_USD
+    if wave == "wave2-v11-qa-sweep":
+        return DEFAULT_V11_QA_SWEEP_BUDGET_USD
     return DEFAULT_FULL_BUDGET_USD
 
 

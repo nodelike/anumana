@@ -48,6 +48,7 @@ from bench.quantcliff.config import (
     DEFAULT_FULL_BUDGET_USD,
     DEFAULT_RECHECK_BUDGET_USD,
     DEFAULT_SMOKE_BUDGET_USD,
+    DEFAULT_V11_QA_SWEEP_BUDGET_USD,
     WAVE_PROFILES,
     MIN_SHARED_SYSTEM_TOKENS,
     PROMPT_CACHE_CONTROL,
@@ -862,7 +863,7 @@ class ConfigPricingAndPromptsTests(unittest.TestCase):
             "kv128k_distractor": 10240,
             "kv128k_decoy": 10240,
             "spec_decode_suite": 24576,
-            "qa_critic": 4096,
+            "qa_critic": 1536,
             "repair_opus": 24576,
             "repair_sonnet": 24576,
         }
@@ -954,14 +955,14 @@ class ConfigPricingAndPromptsTests(unittest.TestCase):
         self.assertTrue(recheck_cids.isdisjoint(smoke_cids))
         self.assertTrue(recheck_cids.isdisjoint(wave1_cids))
 
-        dry_res = submit_wave("wave0-recheck", dry_run=True, max_usd=2.00)
-        self.assertTrue(dry_res["dry_run"])
-        self.assertEqual(dry_res["chunk_count"], 4)
-        self.assertLessEqual(dry_res["estimate"]["total_projected_usd"], 2.00)
-        self.assertEqual(cli_main(["estimate", "--wave", "wave0-recheck", "--max-usd", "2.00"]), 0)
-
-        # Verify wave0-recheck coexists cleanly with an existing wave0-smoke ledger
+        # Verify wave0-recheck dry-run and coexistence with an existing wave0-smoke ledger
         with tempfile.TemporaryDirectory(prefix="qc_recheck_ledger_") as td:
+            dry_res = submit_wave("wave0-recheck", state_dir=td, dry_run=True, max_usd=2.00)
+            self.assertTrue(dry_res["dry_run"])
+            self.assertEqual(dry_res["chunk_count"], 4)
+            self.assertLessEqual(dry_res["estimate"]["total_projected_usd"], 2.00)
+            self.assertEqual(cli_main(["estimate", "--wave", "wave0-recheck", "--max-usd", "2.00"]), 0)
+
             ledger = WaveLedger(td)
             ledger.record_submission(
                 wave="wave0-smoke",
@@ -982,6 +983,290 @@ class ConfigPricingAndPromptsTests(unittest.TestCase):
 
         rc = cli_main(["estimate", "--wave", "wave0-smoke", "--max-usd", "0.25"])
         self.assertEqual(rc, 2)
+
+        rc_alias = cli_main(["estimate", "--wave", "wave0-smoke", "--max-budget-usd", "0.25"])
+        self.assertEqual(rc_alias, 2)
+
+    def test_qa_critic_pillar_aware_prompts_and_v11_sweep_budget_guard(self) -> None:
+        # 1. Verify v1.1 QA sweep defaults to $2.10 hard cap and Haiku 5.5 uses concise non-thinking 1536 cap
+        self.assertEqual(DEFAULT_V11_QA_SWEEP_BUDGET_USD, 2.10)
+        self.assertEqual(default_budget_for_wave("wave2-v11-qa-sweep"), 2.10)
+        qa_tier = WORKLOAD_TIERS["qa_critic"]
+        self.assertEqual(qa_tier.model, HAIKU_MODEL)
+        self.assertEqual(qa_tier.max_tokens, 1536)
+        self.assertEqual(qa_tier.effort, "low")
+        self.assertEqual(qa_tier.thinking_type, "disabled")
+
+        # 2. Verify shared system prompt is pillar-aware, >=600 raw tokens for 1h caching, and zero em dashes
+        qa_sys = SYSTEM_PROMPTS["qa_critic"]
+        self.assertGreaterEqual(estimate_text_tokens(qa_sys, apply_inflation=False), MIN_SHARED_SYSTEM_TOKENS)
+        self.assertIn("NEVER penalize `tool_recovery` for lacking `mutants`, `test_suite`, or `reference_solution`", qa_sys)
+        self.assertIn("Two strong, distinct failing `negative_trajectories` satisfy the benchmark contract", qa_sys)
+        self.assertIn("NEVER flag evaluator-only ground-truth fields as prompt leakage", qa_sys)
+        self.assertIn("`precision_code`", qa_sys)
+        self.assertIn("`kv128k_repo`", qa_sys)
+        self.assertIn("`spec_decode_suite`", qa_sys)
+        self.assertNotIn(EM_DASH, qa_sys)
+
+        # 3. Verify pillar-specific user directives and stale qa_* / repair_notes metadata stripping
+        tool_task = dict(_sample_tool_recovery_task("qc_tool_qa_01"))
+        tool_task["qa_score"] = 3.0
+        tool_task["qa_pass"] = False
+        tool_task["qa_issues"] = ["stale Wave 2a bug: missing mutants array"]
+        tool_task["repair_notes"] = "stale Wave 2b repair trace"
+        prec_task = _sample_python_precision_task("qc_prec_qa_01")
+        kv_task = _sample_kv128k_skeleton("qc_kv_qa_01")
+        spec_task = _sample_spec_decode_task("qc_spec_qa_01")
+
+        tool_prompt, tool_meta = build_user_prompt("qa_critic", 0, wave="wave2-v11-qa-sweep", candidate_task=tool_task)
+        self.assertEqual(tool_meta["audited_pillar"], "tool_recovery")
+        self.assertIn("Do NOT require `reference_solution`, `test_suite`, or `mutants`", tool_prompt)
+        self.assertIn("negative_trajectories", tool_prompt)
+        self.assertNotIn("stale Wave 2a bug", tool_prompt)
+        self.assertNotIn("stale Wave 2b repair trace", tool_prompt)
+        self.assertNotIn('"repair_notes"', tool_prompt)
+        self.assertNotIn('"qa_pass"', tool_prompt)
+        self.assertNotIn('"qa_score"', tool_prompt)
+        self.assertNotIn(EM_DASH, tool_prompt)
+
+        prec_prompt, _ = build_user_prompt("qa_critic", 1, wave="wave2-v11-qa-sweep", candidate_task=prec_task)
+        self.assertIn("Pillar audit contract (`precision_code`)", prec_prompt)
+        self.assertIn("`mutants`", prec_prompt)
+        self.assertIn("`test_suite`", prec_prompt)
+
+        kv_prompt, _ = build_user_prompt("qa_critic", 2, wave="wave2-v11-qa-sweep", candidate_task=kv_task)
+        self.assertIn("Pillar audit contract (`kv128k_repo`)", kv_prompt)
+        self.assertIn("`needle_files`", kv_prompt)
+        self.assertIn("`mutants`", kv_prompt)
+        self.assertIn("`invariants`", kv_prompt)
+
+        spec_prompt, _ = build_user_prompt("qa_critic", 3, wave="wave2-v11-qa-sweep", candidate_task=spec_task)
+        self.assertIn("Pillar audit contract (`spec_decode_suite`)", spec_prompt)
+        self.assertIn("compact-patch `mutants`", spec_prompt)
+
+        # 4. Verify wave2-v11-qa-sweep refuses live synthetic drafts, rejects repair_items,
+        # avoids w2 custom_id collisions, enforces worst-case max_tokens + dry-run cumulative ledger cap,
+        # and writes an offline dry-run manifest with all 4 pillars + inference_geo + ledger accounting
+        with self.assertRaises(ValueError):
+            build_wave_requests("wave2-v11-qa-sweep")
+        with self.assertRaises(ValueError):
+            build_wave_requests(
+                "wave2-v11-qa-sweep",
+                qa_candidates=[tool_task],
+                repair_items=[(prec_task, ["fix mutant"], "opus")],
+            )
+
+        candidates = [prec_task, kv_task, tool_task, spec_task]
+        v11_items = build_wave_requests("wave2-v11-qa-sweep", qa_candidates=candidates)
+        w2_items = build_wave_requests("wave2-qa-repair", qa_candidates=candidates)
+        v11_cids = {req["custom_id"] for req, _ in v11_items}
+        w2_cids = {req["custom_id"] for req, _ in w2_items}
+        self.assertTrue(all(cid.startswith("qc_w2v11_qa_crit_") for cid in v11_cids))
+        self.assertTrue(v11_cids.isdisjoint(w2_cids))
+        for req, _ in v11_items:
+            params = req["params"]
+            self.assertEqual(params["model"], HAIKU_MODEL)
+            self.assertEqual(params["max_tokens"], 1536)
+            self.assertEqual(params["inference_geo"], INFERENCE_GEO)
+            self.assertEqual(params["thinking"], {"type": "disabled"})
+            self.assertEqual(params["output_config"], {"effort": "low"})
+            self.assertEqual(params["system"][0]["cache_control"], PROMPT_CACHE_CONTROL)
+
+        # Verify strict worst-case max_tokens USD blocks when cap lies between projected and worst-case
+        v11_est = estimate_requests_cost(v11_items)
+        self.assertGreater(v11_est["total_worst_case_max_tokens_usd"], v11_est["total_projected_usd"])
+        mid_cap = round((v11_est["total_projected_usd"] + v11_est["total_worst_case_max_tokens_usd"]) / 2.0, 5)
+        with tempfile.TemporaryDirectory(prefix="qc_v11_qa_") as td:
+            tdir = Path(td)
+            qa_in = tdir / "candidates.jsonl"
+            qa_in.write_text("\n".join(json.dumps(c) for c in candidates) + "\n", encoding="utf-8")
+            manifest_path = tdir / "dry_run_manifest.json"
+            state_dir = tdir / "state"
+
+            # Pre-seed ledger with $197.8638 committed to test read-only dry-run global_max_usd enforcement
+            ledger = WaveLedger(state_dir)
+            ledger.record_submission(
+                wave="wave1-all",
+                workload_id="precision_code",
+                chunk_index=0,
+                chunk_hash="prior_spend_hash",
+                custom_ids=["qc_w1_p1_prec_0000"],
+                batch_response={"id": "msgbatch_prior_001", "processing_status": "ended"},
+                request_count=1,
+                projected_usd=197.8638,
+            )
+
+            # Cap strictly between projected and worst_case_max_tokens_usd MUST be rejected
+            rc_worst_over = cli_main(
+                [
+                    "submit",
+                    "--wave",
+                    "wave2-v11-qa-sweep",
+                    "--qa-input",
+                    str(qa_in),
+                    "--state-dir",
+                    str(state_dir),
+                    "--dry-run",
+                    "--max-budget-usd",
+                    f"{mid_cap:.5f}",
+                    "--global-max-usd",
+                    "199.97",
+                    "--dry-run-manifest",
+                    str(manifest_path),
+                ]
+            )
+            self.assertEqual(rc_worst_over, 2)
+            self.assertFalse(manifest_path.exists())
+
+            # Default global_max_usd ($192.00) MUST block dry-run when ledger already has $197.8638 committed
+            rc_global_over = cli_main(
+                [
+                    "submit",
+                    "--wave",
+                    "wave2-v11-qa-sweep",
+                    "--qa-input",
+                    str(qa_in),
+                    "--state-dir",
+                    str(state_dir),
+                    "--dry-run",
+                    "--max-budget-usd",
+                    "2.10",
+                    "--dry-run-manifest",
+                    str(manifest_path),
+                ]
+            )
+            self.assertEqual(rc_global_over, 2)
+            self.assertFalse(manifest_path.exists())
+
+            # Zero/negative --max-budget-usd must also be refused
+            rc_zero = cli_main(
+                [
+                    "submit",
+                    "--wave",
+                    "wave2-v11-qa-sweep",
+                    "--qa-input",
+                    str(qa_in),
+                    "--state-dir",
+                    str(state_dir),
+                    "--dry-run",
+                    "--max-budget-usd",
+                    "0",
+                    "--global-max-usd",
+                    "199.97",
+                ]
+            )
+            self.assertEqual(rc_zero, 2)
+
+            # Valid --max-budget-usd 2.10 + --global-max-usd 199.97 succeeds offline and writes manifest
+            rc_ok = cli_main(
+                [
+                    "submit",
+                    "--wave",
+                    "wave2-v11-qa-sweep",
+                    "--qa-input",
+                    str(qa_in),
+                    "--state-dir",
+                    str(state_dir),
+                    "--dry-run",
+                    "--max-budget-usd",
+                    "2.10",
+                    "--global-max-usd",
+                    "199.97",
+                    "--dry-run-manifest",
+                    str(manifest_path),
+                ]
+            )
+            self.assertEqual(rc_ok, 0)
+            self.assertTrue(manifest_path.exists())
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            self.assertEqual(manifest["live_api_calls_made"], 0)
+            self.assertTrue(manifest["dry_run"])
+            self.assertTrue(manifest["within_budget"])
+            self.assertTrue(manifest["strict_worst_case_budget"])
+            self.assertEqual(manifest["max_budget_usd"], 2.1)
+            self.assertAlmostEqual(manifest["committed_usd"], 197.8638, places=4)
+            self.assertEqual(manifest["global_max_usd"], 199.97)
+            self.assertEqual(manifest["guarded_usd"], v11_est["total_worst_case_max_tokens_usd"])
+            self.assertEqual(manifest["inference_geos"], [INFERENCE_GEO])
+            self.assertEqual(manifest["request_count"], 4)
+            self.assertEqual(
+                sorted(manifest["sample_rendered_prompts"].keys()),
+                ["kv128k_repo", "precision_code", "spec_decode_suite", "tool_recovery"],
+            )
+            for sample in manifest["sample_rendered_prompts"].values():
+                self.assertEqual(sample["inference_geo"], INFERENCE_GEO)
+            self.assertNotIn(EM_DASH, manifest_path.read_text(encoding="utf-8"))
+
+    def test_qa_merge_overwrites_stale_qa_pass_and_issues(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="qc_qa_remerge_") as td:
+            tdir = Path(td)
+            stale_tool = dict(_sample_tool_recovery_task("qc_w1_p3_hard_0001"))
+            stale_tool["qa_score"] = 3.0
+            stale_tool["qa_pass"] = False
+            stale_tool["qa_issues"] = ["stale Wave 2a false flag: missing mutants"]
+
+            tasks_in = tdir / "tasks_stale.jsonl"
+            tasks_in.write_text(json.dumps(stale_tool) + "\n", encoding="utf-8")
+
+            qa_dl = tdir / "qa_v11_results.jsonl"
+            qa_dl.write_text(
+                json.dumps(
+                    {
+                        "custom_id": "qc_w2v11_qa_crit_0000",
+                        "result": {
+                            "type": "succeeded",
+                            "message": {
+                                "model": HAIKU_MODEL,
+                                "content": [
+                                    {
+                                        "type": "text",
+                                        "text": json.dumps(
+                                            {
+                                                "task_id": "qc_w1_p3_hard_0001",
+                                                "spec_clarity": 5,
+                                                "no_leakage": 5,
+                                                "edge_case_depth": 5,
+                                                "eval_only_compliant": True,
+                                                "pass_qa": True,
+                                                "issues": [],
+                                                "repair_hint": "",
+                                                "eval_only": True,
+                                                "canary": EVAL_ONLY_CANARY,
+                                            }
+                                        ),
+                                    }
+                                ],
+                            },
+                        },
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            out_pass = tdir / "qa_passed.jsonl"
+            out_rep = tdir / "qa_repair.jsonl"
+            rc = cli_main(
+                [
+                    "qa-merge",
+                    "--tasks",
+                    str(tasks_in),
+                    "--qa-results",
+                    str(qa_dl),
+                    "--out",
+                    str(out_pass),
+                    "--repair-out",
+                    str(out_rep),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            passed_rows = [json.loads(l) for l in out_pass.read_text(encoding="utf-8").splitlines() if l.strip()]
+            repair_rows = [json.loads(l) for l in out_rep.read_text(encoding="utf-8").splitlines() if l.strip()]
+            self.assertEqual(len(passed_rows), 1)
+            self.assertEqual(len(repair_rows), 0)
+            self.assertEqual(passed_rows[0]["qa_score"], 5.0)
+            self.assertIs(passed_rows[0]["qa_pass"], True)
+            self.assertEqual(passed_rows[0]["qa_issues"], [])
 
     def test_batch_payloads_pinned_models_cache_effort_and_canary(self) -> None:
         for wl, sys_text in SYSTEM_PROMPTS.items():

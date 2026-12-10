@@ -98,7 +98,9 @@ def estimate_requests_cost(
     total_cache_write = 0
     total_cache_read = 0
     total_out = 0
+    total_worst_out = 0
     total_usd = 0.0
+    total_worst_usd = 0.0
 
     for wl, pairs in grouped.items():
         tier = WORKLOAD_TIERS.get(wl)
@@ -129,7 +131,9 @@ def estimate_requests_cost(
 
         uncached_in_tok = user_tokens_sum + sys_uncached_tok
         out_per_call = tier.est_inflated_output_tokens if tier else int(round(2000 * TOKENIZER_INFLATION_FACTOR))
-        out_tok = n * out_per_call
+        max_tok_per_call = max(int(req["params"].get("max_tokens") or out_per_call) for req, _ in pairs)
+        out_tok = n * min(out_per_call, max_tok_per_call)
+        worst_out_tok = sum(int(req["params"].get("max_tokens") or out_per_call) for req, _ in pairs)
 
         cost_usd = compute_usage_cost_usd(
             model,
@@ -137,6 +141,14 @@ def estimate_requests_cost(
             cache_write_1h_tokens=cache_write_tok,
             cache_read_tokens=cache_read_tok,
             output_tokens=out_tok,
+            prompt_tokens_for_tier=max_prompt_per_call,
+        )
+        worst_cost_usd = compute_usage_cost_usd(
+            model,
+            uncached_input_tokens=uncached_in_tok,
+            cache_write_1h_tokens=cache_write_tok,
+            cache_read_tokens=cache_read_tok,
+            output_tokens=worst_out_tok,
             prompt_tokens_for_tier=max_prompt_per_call,
         )
 
@@ -150,7 +162,9 @@ def estimate_requests_cost(
             "cache_write_1h_tokens": cache_write_tok,
             "cache_read_tokens": cache_read_tok,
             "est_output_tokens": out_tok,
+            "worst_case_output_tokens": worst_out_tok,
             "projected_usd": round(cost_usd, 4),
+            "worst_case_max_tokens_usd": round(worst_cost_usd, 4),
         }
 
         total_calls += n
@@ -158,7 +172,9 @@ def estimate_requests_cost(
         total_cache_write += cache_write_tok
         total_cache_read += cache_read_tok
         total_out += out_tok
+        total_worst_out += worst_out_tok
         total_usd += cost_usd
+        total_worst_usd += worst_cost_usd
 
     return {
         "tokenizer_inflation_factor": TOKENIZER_INFLATION_FACTOR,
@@ -168,7 +184,9 @@ def estimate_requests_cost(
         "total_cache_write_1h_tokens": total_cache_write,
         "total_cache_read_tokens": total_cache_read,
         "total_est_output_tokens": total_out,
+        "total_worst_case_output_tokens": total_worst_out,
         "total_projected_usd": round(total_usd, 4),
+        "total_worst_case_max_tokens_usd": round(total_worst_usd, 4),
         "workloads": by_workload,
     }
 
@@ -508,9 +526,15 @@ class AnthropicBatchClient:
             for r in requests
         ]
         est = estimate_requests_cost(list(zip(requests, metas)))
-        if max_usd is not None and est["total_projected_usd"] > max_usd:
+        strict_worst_case = all(
+            ((r.get("params") or {}).get("thinking") or {}).get("type") == "disabled"
+            for r in requests
+        )
+        guarded_usd = _effective_guarded_usd(est, strict_worst_case=strict_worst_case)
+        if max_usd is not None and guarded_usd > max_usd:
             raise BudgetExceededError(
-                f"Projected batch spend ${est['total_projected_usd']:.4f} exceeds ceiling ${max_usd:.2f}. "
+                f"Guarded batch spend ${guarded_usd:.4f} (projected=${est['total_projected_usd']:.4f}, "
+                f"worst_case=${est['total_worst_case_max_tokens_usd']:.4f}) exceeds ceiling ${max_usd:.2f}. "
                 "Refusing to submit."
             )
         if dry_run:
@@ -895,6 +919,162 @@ def summarize_batch_jsonl(jsonl_path: Path | str, *, strict_models: bool = True)
     }
 
 
+def uses_strict_worst_case_budget(
+    wave: str,
+    items: list[tuple[dict[str, Any], dict[str, Any]]],
+) -> bool:
+    """Return True when budget guards must enforce max(projected, worst_case_max_tokens_usd)."""
+    if wave == "wave2-v11-qa-sweep":
+        return True
+    if items and all(
+        ((req.get("params") or {}).get("thinking") or {}).get("type") == "disabled"
+        for req, _ in items
+    ):
+        return True
+    return False
+
+
+def _effective_guarded_usd(estimate: dict[str, Any], *, strict_worst_case: bool) -> float:
+    proj = float(estimate["total_projected_usd"])
+    if not strict_worst_case:
+        return proj
+    worst = float(estimate.get("total_worst_case_max_tokens_usd", proj))
+    return max(proj, worst)
+
+
+def build_dry_run_manifest(
+    wave: str,
+    *,
+    items: list[tuple[dict[str, Any], dict[str, Any]]],
+    chunks: list[dict[str, Any]],
+    estimate: dict[str, Any],
+    max_usd: float,
+    chunk_size: int,
+    committed_usd: float = 0.0,
+    global_max_usd: float = DEFAULT_FULL_BUDGET_USD,
+    guarded_usd: float | None = None,
+    strict_worst_case_budget: bool = False,
+) -> dict[str, Any]:
+    """Build a complete, 100% offline auditable dry-run manifest with sample prompts per pillar."""
+    pillar_counts: dict[str, int] = {}
+    model_counts: dict[str, int] = {}
+    thinking_types: set[str] = set()
+    inference_geos: set[str] = set()
+    max_tokens_seen: set[int] = set()
+    cache_controls: list[dict[str, Any]] = []
+    sample_prompts_by_pillar: dict[str, dict[str, Any]] = {}
+    request_index: list[dict[str, Any]] = []
+
+    for req, meta in items:
+        params = req["params"]
+        seed_meta = meta.get("seed_meta") or {}
+        audited_pillar = str(seed_meta.get("audited_pillar") or meta.get("pillar") or "unknown")
+        model = str(params.get("model") or "")
+        thinking_type = str((params.get("thinking") or {}).get("type") or "default")
+        inference_geo = str(params.get("inference_geo") or "")
+        max_tok = int(params.get("max_tokens") or 0)
+        sys_blocks = params.get("system") or []
+        cc = sys_blocks[0].get("cache_control") if sys_blocks and isinstance(sys_blocks[0], dict) else None
+        if cc and cc not in cache_controls:
+            cache_controls.append(dict(cc))
+
+        pillar_counts[audited_pillar] = pillar_counts.get(audited_pillar, 0) + 1
+        model_counts[model] = model_counts.get(model, 0) + 1
+        thinking_types.add(thinking_type)
+        if inference_geo:
+            inference_geos.add(inference_geo)
+        max_tokens_seen.add(max_tok)
+
+        user_text = _extract_user_text(params)
+        sys_text = _extract_system_text(params)
+        est_user_tok = estimate_text_tokens(user_text, apply_inflation=True)
+        est_sys_tok = estimate_text_tokens(sys_text, apply_inflation=True)
+
+        request_index.append(
+            {
+                "custom_id": str(req["custom_id"]),
+                "task_id": str(seed_meta.get("task_id") or req["custom_id"]),
+                "workload_id": str(meta.get("workload_id") or ""),
+                "pillar": audited_pillar,
+                "model": model,
+                "inference_geo": inference_geo,
+                "thinking_type": thinking_type,
+                "effort": str((params.get("output_config") or {}).get("effort") or ""),
+                "max_tokens": max_tok,
+                "est_system_tokens": est_sys_tok,
+                "est_user_tokens": est_user_tok,
+            }
+        )
+
+        if audited_pillar not in sample_prompts_by_pillar:
+            sample_prompts_by_pillar[audited_pillar] = {
+                "custom_id": str(req["custom_id"]),
+                "task_id": str(seed_meta.get("task_id") or req["custom_id"]),
+                "pillar": audited_pillar,
+                "model": model,
+                "inference_geo": inference_geo,
+                "max_tokens": max_tok,
+                "thinking": params.get("thinking"),
+                "output_config": params.get("output_config"),
+                "cache_control": cc,
+                "system_prompt": sys_text,
+                "user_prompt": user_text,
+                "est_system_tokens_raw": estimate_text_tokens(sys_text, apply_inflation=False),
+                "est_system_tokens_inflated": est_sys_tok,
+                "est_user_tokens_inflated": est_user_tok,
+            }
+
+    chunk_summaries: list[dict[str, Any]] = []
+    for ch in chunks:
+        ch_est = estimate_requests_cost(list(zip(ch["requests"], ch["metas"])))
+        chunk_summaries.append(
+            {
+                "workload_id": ch["workload_id"],
+                "chunk_index": ch["chunk_index"],
+                "chunk_hash": ch["chunk_hash"],
+                "request_count": len(ch["requests"]),
+                "first_custom_id": ch["custom_ids"][0] if ch["custom_ids"] else "",
+                "last_custom_id": ch["custom_ids"][-1] if ch["custom_ids"] else "",
+                "projected_usd": ch_est["total_projected_usd"],
+                "worst_case_max_tokens_usd": ch_est["total_worst_case_max_tokens_usd"],
+            }
+        )
+
+    eff_guarded = (
+        float(guarded_usd)
+        if guarded_usd is not None
+        else _effective_guarded_usd(estimate, strict_worst_case=strict_worst_case_budget)
+    )
+    projected_total_committed = round(float(committed_usd) + eff_guarded, 6)
+
+    return {
+        "wave": wave,
+        "dry_run": True,
+        "live_api_calls_made": 0,
+        "generated_at": _utc_now_iso(),
+        "max_budget_usd": round(float(max_usd), 4),
+        "committed_usd": round(float(committed_usd), 6),
+        "global_max_usd": round(float(global_max_usd), 4),
+        "guarded_usd": round(eff_guarded, 4),
+        "strict_worst_case_budget": bool(strict_worst_case_budget),
+        "projected_total_committed_usd": projected_total_committed,
+        "within_budget": (eff_guarded <= max_usd) and (projected_total_committed <= global_max_usd),
+        "request_count": len(items),
+        "chunk_count": len(chunks),
+        "chunk_size": chunk_size,
+        "pillar_counts": dict(sorted(pillar_counts.items())),
+        "model_counts": dict(sorted(model_counts.items())),
+        "inference_geos": sorted(inference_geos),
+        "thinking_types": sorted(thinking_types),
+        "max_tokens_values": sorted(max_tokens_seen),
+        "cache_controls": cache_controls,
+        "estimate": estimate,
+        "chunks": chunk_summaries,
+        "sample_rendered_prompts": dict(sorted(sample_prompts_by_pillar.items())),
+        "request_index": request_index,
+    }
+
+
 def submit_wave(
     wave: str,
     *,
@@ -910,9 +1090,18 @@ def submit_wave(
     reconcile: bool = False,
     qa_candidates: list[dict[str, Any]] | None = None,
     repair_items: list[tuple[dict[str, Any], list[str], str]] | None = None,
+    dry_run_manifest_path: Path | str | None = None,
 ) -> dict[str, Any]:
     """Estimate, guard single-wave & cumulative budget, enforce custom_id idempotency, and submit."""
     ceiling = default_budget_for_wave(wave) if max_usd is None else float(max_usd)
+    if ceiling <= 0:
+        raise BudgetExceededError(
+            f"Wave {wave!r} budget cap --max-budget-usd must be > 0, got ${ceiling:.4f}. Refusing to submit."
+        )
+    if global_max_usd <= 0:
+        raise BudgetExceededError(
+            f"Wave {wave!r} --global-max-usd must be > 0, got ${global_max_usd:.4f}. Refusing to submit."
+        )
     items = build_wave_requests(
         wave,
         limit_per_workload=limit_per_workload,
@@ -921,25 +1110,61 @@ def submit_wave(
         allow_synthetic_for_estimate=dry_run,
     )
     estimate = estimate_requests_cost(items)
-    if estimate["total_projected_usd"] > ceiling:
+    strict_worst_case = uses_strict_worst_case_budget(wave, items)
+    guarded_usd = _effective_guarded_usd(estimate, strict_worst_case=strict_worst_case)
+    if guarded_usd > ceiling:
         raise BudgetExceededError(
-            f"Wave {wave!r} projected cost ${estimate['total_projected_usd']:.4f} exceeds "
-            f"--max-usd ${ceiling:.2f}. Refusing to submit."
+            f"Wave {wave!r} guarded cost ${guarded_usd:.4f} "
+            f"(projected=${estimate['total_projected_usd']:.4f}, "
+            f"worst_case=${estimate['total_worst_case_max_tokens_usd']:.4f}) exceeds "
+            f"--max-budget-usd ${ceiling:.2f}. Refusing to submit."
         )
 
+    # Read-only ledger inspection runs during --dry-run too so cumulative overspend is caught offline
+    active_ledger = ledger if ledger is not None else WaveLedger(state_dir)
+    committed_usd = active_ledger.total_committed_usd()
     chunks = partition_into_chunks(items, chunk_size=chunk_size)
+
     if dry_run:
+        if committed_usd + guarded_usd > global_max_usd:
+            raise BudgetExceededError(
+                f"Dry-run cumulative spend ${committed_usd:.4f} (committed) + ${guarded_usd:.4f} "
+                f"(guarded) = ${committed_usd + guarded_usd:.4f} exceeds global ceiling "
+                f"${global_max_usd:.2f}. Refusing dry-run."
+            )
+        manifest_out: str | None = None
+        if dry_run_manifest_path is not None:
+            manifest = build_dry_run_manifest(
+                wave,
+                items=items,
+                chunks=chunks,
+                estimate=estimate,
+                max_usd=ceiling,
+                chunk_size=chunk_size,
+                committed_usd=committed_usd,
+                global_max_usd=global_max_usd,
+                guarded_usd=guarded_usd,
+                strict_worst_case_budget=strict_worst_case,
+            )
+            mpath = Path(dry_run_manifest_path)
+            mpath.parent.mkdir(parents=True, exist_ok=True)
+            mpath.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+            manifest_out = str(mpath)
         return {
             "wave": wave,
             "dry_run": True,
             "max_usd": ceiling,
+            "committed_usd": committed_usd,
+            "global_max_usd": global_max_usd,
+            "guarded_usd": guarded_usd,
+            "strict_worst_case_budget": strict_worst_case,
             "chunk_count": len(chunks),
             "estimate": estimate,
+            "manifest_path": manifest_out,
             "submitted_batches": [],
             "skipped_chunks": 0,
         }
 
-    active_ledger = ledger if ledger is not None else WaveLedger(state_dir)
     active_client = client if client is not None else AnthropicBatchClient()
 
     # Check for unreconciled pre-POST 'submitting' intents
@@ -993,21 +1218,22 @@ def submit_wave(
                 continue
 
         chunk_est = estimate_requests_cost(list(zip(chunk["requests"], chunk["metas"])))
-        chunks_to_submit.append((chunk, float(chunk_est["total_projected_usd"])))
+        chunk_guarded = _effective_guarded_usd(chunk_est, strict_worst_case=strict_worst_case)
+        chunks_to_submit.append((chunk, chunk_guarded))
 
-    # Cumulative cross-wave budget guard: committed + new_chunks_projected <= global ceiling
+    # Cumulative cross-wave budget guard: committed + new_chunks_guarded <= global ceiling
     committed_usd = active_ledger.total_committed_usd()
-    new_projected_usd = round(sum(cost for _, cost in chunks_to_submit), 4)
+    new_guarded_usd = round(sum(cost for _, cost in chunks_to_submit), 4)
     # Enforce both global_max_usd ($192 default) and single-wave ceiling
-    if committed_usd + new_projected_usd > global_max_usd:
+    if committed_usd + new_guarded_usd > global_max_usd:
         raise BudgetExceededError(
-            f"Cumulative spend ${committed_usd:.4f} (committed) + ${new_projected_usd:.4f} (new) = "
-            f"${committed_usd + new_projected_usd:.4f} exceeds global ceiling ${global_max_usd:.2f}. "
+            f"Cumulative spend ${committed_usd:.4f} (committed) + ${new_guarded_usd:.4f} (new) = "
+            f"${committed_usd + new_guarded_usd:.4f} exceeds global ceiling ${global_max_usd:.2f}. "
             "Refusing to submit."
         )
-    if new_projected_usd > ceiling:
+    if new_guarded_usd > ceiling:
         raise BudgetExceededError(
-            f"New chunks projected spend ${new_projected_usd:.4f} exceeds wave ceiling ${ceiling:.2f}."
+            f"New chunks guarded spend ${new_guarded_usd:.4f} exceeds wave ceiling ${ceiling:.2f}."
         )
 
     for chunk, chunk_cost in chunks_to_submit:

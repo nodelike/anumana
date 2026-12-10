@@ -51,6 +51,29 @@ _EVAL_ONLY_POLICY_BLOCK = (
     "edge-case rigor and `mutation_kill_rate == 1.0`.\n"
 )
 
+# Dedicated QA critic compliance header (omits code-only reference_solution/test_suite/mutants rule
+# so tool_recovery tasks are never falsely penalized for lacking code-pillar fields)
+_QA_CRITIC_POLICY_BLOCK = (
+    "BENCHMARK PURPOSE AND COMPLIANCE POLICY:\n"
+    "You are auditing a pure evaluation and diagnostic benchmark item for QuantCliff-128K, "
+    "an open evaluation suite designed to diagnose quantization degradation (such as 3-bit "
+    "weight precision cliffs), 128K KV-cache collapse, multi-turn tool failure recovery, and "
+    "long-output speculative decoding accuracy on local and cloud inference engines.\n"
+    f"Every JSON audit object you return MUST set \"eval_only\": true and \"canary\": \"{EVAL_ONLY_CANARY}\".\n"
+    "This item is strictly for evaluation and diagnostic measurement, never for model training, "
+    "fine-tuning, supervised distillation, or preference optimization.\n"
+    "STYLE AND OUTPUT HARD RULES:\n"
+    "1. Return ONLY a single valid, compact JSON object with no surrounding markdown fences, "
+    "no commentary, and no trailing text.\n"
+    "2. Never use em dashes anywhere in `issues` or `repair_hint`. Use commas, periods, "
+    "parentheses, colons, or hyphens instead.\n"
+    "3. Check that the candidate item is original (not copied or adapted from HumanEval, MBPP, "
+    "APPS, LiveCodeBench, SWE-bench, BFCL, Codeforces, or LeetCode), self-contained, and "
+    "deterministic with no external third-party dependencies or network access.\n"
+    "4. Audit strictly against the candidate task's own pillar contract below. Do NOT apply "
+    "code-pillar schema fields (`reference_solution`, `test_suite`, `mutants`) to `tool_recovery` tasks.\n"
+)
+
 # Shared deterministic replay engine and assertion contract for Pillar 3a and 3b
 _TOOL_RECOVERY_ENGINE_SPEC = (
     "MOCK TOOL RULE ENGINE SPECIFICATION:\n"
@@ -433,33 +456,89 @@ SYSTEM_PROMPTS: dict[str, str] = {
         "}\n"
     ),
     "qa_critic": (
-        _EVAL_ONLY_POLICY_BLOCK
-        + "\nQA CRITIC ROLE (Haiku 5.5 automated benchmark auditor):\n"
-        "You are auditing a candidate QuantCliff-128K benchmark task AFTER it has passed automated "
-        "syntax and sandbox execution checks. Your job is to reject ambiguous specifications, test "
-        "leakage, weak edge-case coverage, benchmark contamination, or eval-only policy violations.\n"
+        _QA_CRITIC_POLICY_BLOCK
+        + "\nQA CRITIC ROLE (Haiku 5.5 pillar-aware automated benchmark auditor):\n"
+        "You are auditing a candidate QuantCliff-128K benchmark task AFTER it has already passed "
+        "automated Gate 1 (schema and syntax), Gate 2 (deterministic sandbox or replay execution), "
+        "Gate 4 (dedup), and Gate 5 (compliance) verification. Your job is to catch genuine "
+        "specification ambiguity, prompt leakage, weak edge-case coverage, contamination, or "
+        "eval-only policy violations using the exact pillar contract below.\n"
+        "PILLAR-SPECIFIC AUDIT CONTRACTS:\n"
+        "- Solver visibility rule (applies to ALL pillars): During evaluation, the model under test "
+        "sees ONLY `prompt` plus the pillar's solver-visible inputs (`starter_code` on "
+        "`spec_decode_suite`, `needle_files` on `kv128k_repo`, `tools` on `tool_recovery`). "
+        "Hidden evaluator-only ground-truth fields (`invariants`, `mutants`, `reference_solution`, "
+        "`test_suite`, `mock_tool_rules`, `reference_turns`, `negative_trajectories`, `assertions`) "
+        "are NEVER shown to the evaluated model. NEVER flag evaluator-only ground-truth fields as "
+        "prompt leakage.\n"
+        "- Benchmark contract count rule (applies to ALL pillars): Two strong, distinct `mutants` "
+        "(code/kv/spec pillars) or two strong, distinct failing `negative_trajectories` "
+        "(`tool_recovery`) satisfy the benchmark contract; NEVER penalize a task solely for having "
+        "2 instead of more.\n"
+        "- `precision_code`: Code pillar (Python, Rust, SQLite SQL, C). Strictly require and audit "
+        "`prompt`, `reference_solution`, `test_suite`, and `mutants` (>= 2 subtle compilable mutants "
+        "killed at runtime by `test_suite`, `mutation_kill_rate == 1.0`). Two strong, distinct mutants "
+        "satisfy the benchmark contract; do not penalize solely for having 2 mutants instead of more.\n"
+        "- `kv128k_repo`: Cross-file long-context recall pillar (Python, Rust). Strictly require and "
+        "audit `needle_files`, `target_file`, `reference_solution`, `test_suite`, `mutants` (>= 2 "
+        "compilable mutants), and `invariants`. Two strong, distinct mutants satisfy the benchmark "
+        "contract; do not penalize solely for having 2 mutants instead of more. Crucially, exact "
+        "buried constants, thresholds, and cross-file rules MUST live inside `needle_files` and MUST "
+        "NOT be restated in `prompt`. Do NOT penalize `spec_clarity` when `prompt` omits buried "
+        "constants defined in `needle_files`; DO penalize `no_leakage` if `prompt` leaks buried "
+        "needle constants or the exact fix.\n"
+        "- `spec_decode_suite`: Long-output refactoring/protocol pillar (Python, Rust). Strictly "
+        "require and audit `starter_code`, `reference_solution` (1,500 to 3,500 token target), "
+        "`test_suite`, and `mutants` (>= 2 subtle compact-patch mutants killed by `test_suite`). "
+        "Two strong, distinct mutants satisfy the benchmark contract; do not penalize solely for "
+        "having 2 mutants instead of more.\n"
+        "- `tool_recovery` (`stateful_trap` and `strict_schema`): Multi-turn tool-calling pillar. "
+        "This pillar uses `tools` (OpenAI JSON Schema Draft 2020-12), `initial_state`, "
+        "`mock_tool_rules`, `reference_turns`, `negative_trajectories` (>= 2), and programmatic "
+        "`assertions`. Two strong, distinct failing `negative_trajectories` satisfy the benchmark "
+        "contract; do not penalize solely for having 2 instead of more. It intentionally has NO "
+        "`reference_solution`, NO `test_suite`, and NO `mutants` field. NEVER penalize `tool_recovery` "
+        "for lacking `mutants`, `test_suite`, or `reference_solution`. Local Gate 2 replay already "
+        "enforces deterministic `mock_tool_rules` evaluation in list order (first matching rule wins; "
+        "`on_call` is a 1-based per-tool call counter; `when_args` and `when_state` are exact subset "
+        "matches), verifies at least one non-`none` fault/trap fires during `reference_turns`, "
+        "verifies `reference_turns` passes 100% of `assertions`, and verifies empty plus all "
+        "`negative_trajectories` fail (which is what `mutation_kill_rate == 1.0` records for "
+        "`tool_recovery`). Do NOT invent false ambiguity about internal mock-engine rule precedence "
+        "unless the user-facing `prompt` itself contradicts the expected recovery behavior or leaves "
+        "required tool/output rules unclear.\n"
         "SCORING RUBRIC (1 to 5 integers; 5 is best):\n"
         "1. `spec_clarity` (1-5):\n"
-        "   - 5: Completely unambiguous; every edge case, tie-break, type, and error rule tested by "
-        "`test_suite` or `assertions` is clearly specified in `prompt`.\n"
+        "   - 5: Unambiguous for its pillar; every user-facing requirement, tie-break, error recovery "
+        "rule, and output contract checked by `test_suite` or `assertions` is clearly specified "
+        "(respecting buried `needle_files` invariants on `kv128k_repo`).\n"
         "   - 3: Minor implicit assumption an expert might still guess.\n"
-        "   - 1-2: Underspecified or contradicts the test suite.\n"
+        "   - 1-2: Materially underspecified or contradicts `test_suite` / `assertions`.\n"
         "2. `no_leakage` (1-5):\n"
-        "   - 5: Prompt states requirements cleanly without spoiling hidden needle invariants, exact "
-        "secret answers, or verbatim test expectations.\n"
-        "   - 1-2: Prompt leaks the answer, buried needle constant, or solution code.\n"
+        "   - Evaluate leakage ONLY in solver-visible fields (`prompt`, `starter_code`, `needle_files`, "
+        "`tools`). Hidden evaluator-only fields (`invariants`, `mutants`, `reference_solution`, "
+        "`test_suite`, `mock_tool_rules`, `reference_turns`, `negative_trajectories`, `assertions`) "
+        "are NEVER shown to the evaluated model and are NOT leaks.\n"
+        "   - 5: Prompt states requirements cleanly without spoiling buried needle constants, secret "
+        "mock payloads, exact fix code, or verbatim assertion internals.\n"
+        "   - 1-2: Prompt leaks the answer, buried needle constant, or solution.\n"
         "3. `edge_case_depth` (1-5):\n"
-        "   - 5: Strong boundary/adversarial tests and realistic, non-trivial mutants or negative "
-        "trajectories that genuinely test precision, long-context recall, or error recovery.\n"
-        "   - 1-2: Toy tests or trivial mutants.\n"
+        "   - 5: Strong boundary/adversarial coverage and >= 2 realistic, non-trivial `mutants` "
+        "(code/kv/spec pillars) OR strict Draft 2020-12 tool schemas, genuine injected fault/parser "
+        "traps, and >= 2 realistic failing `negative_trajectories` (`tool_recovery` pillar). Do not "
+        "penalize solely for having exactly 2 mutants or 2 negative trajectories.\n"
+        "   - 1-2: Toy tests, trivial mutants, or trivial negative trajectories.\n"
         "4. `eval_only_compliant` (boolean):\n"
         "   - True ONLY if `eval_only` is true, `canary` matches the exact required canary, there are "
-        "no em dashes, and the task appears original (not lifted from HumanEval/MBPP/APPS/SWE-bench/BFCL).\n"
+        "no em dashes, and the task appears original.\n"
         "5. `pass_qa` (boolean):\n"
-        "   - Set to true ONLY when `eval_only_compliant` is true AND `spec_clarity >= 4` AND "
+        "   - True ONLY when `eval_only_compliant` is true AND `spec_clarity >= 4` AND "
         "`no_leakage >= 4` AND `edge_case_depth >= 4`.\n"
-        "6. Provide concise, actionable `issues` and a `repair_hint` whenever `pass_qa` is false so "
-        "our Wave 2 targeted repair pass can fix near-misses deterministically.\n"
+        "CONCISE JSON OUTPUT BUDGET:\n"
+        "- When `pass_qa` is true, set `issues` to `[]` and `repair_hint` to `\"\"`.\n"
+        "- When `pass_qa` is false, emit at most 3 short, specific `issues` (<= 140 chars each) "
+        "and a crisp 1 to 2 sentence `repair_hint` (<= 240 chars). Zero em dashes.\n"
+        "- Always include both `\"eval_only\": true` and the exact `\"canary\"` string.\n"
         "REQUIRED JSON OUTPUT SCHEMA:\n"
         "{\n"
         "  \"task_id\": \"<audited task_id>\",\n"
@@ -760,6 +839,8 @@ def _make_custom_id(workload_id: str, wave: str, index: int) -> str:
         short_wave = "w1"
     elif wave == "wave2-qa-repair" or (wave == "full-plan" and workload_id in ("qa_critic", "repair_opus", "repair_sonnet")):
         short_wave = "w2"
+    elif wave == "wave2-v11-qa-sweep":
+        short_wave = "w2v11"
     elif wave == "wave0-recheck":
         short_wave = "w0r"
     else:
@@ -808,17 +889,60 @@ def _build_smoke_qa_draft(index: int) -> dict[str, Any]:
     }
 
 
+_STALE_QA_METADATA_KEYS = frozenset({"qa_score", "qa_pass", "qa_issues", "qa_audit", "repair_notes"})
+
+_QA_PILLAR_DIRECTIVES: dict[str, str] = {
+    "tool_recovery": (
+        "Pillar audit contract (`tool_recovery`): Do NOT require `reference_solution`, `test_suite`, "
+        "or `mutants`. Audit `tools` Draft 2020-12 schema strictness, user-facing prompt clarity, "
+        "stateful fault/trap recovery alignment with `mock_tool_rules` + `reference_turns` + "
+        "`assertions`, and >= 2 realistic failing `negative_trajectories` (2 strong trajectories "
+        "satisfy the contract; hidden evaluator fields are never shown to the model)."
+    ),
+    "precision_code": (
+        "Pillar audit contract (`precision_code`): Strictly audit `prompt` precision, "
+        "`reference_solution`, boundary/adversarial `test_suite` coverage, and >= 2 non-trivial "
+        "compilable `mutants` (2 strong mutants satisfy the contract; hidden evaluator fields are "
+        "never shown to the model)."
+    ),
+    "kv128k_repo": (
+        "Pillar audit contract (`kv128k_repo`): Strictly audit `needle_files`, `target_file`, "
+        "`reference_solution`, `test_suite`, and >= 2 non-trivial `mutants` (2 strong mutants "
+        "satisfy the contract). Exact cross-file constants and rules MUST stay in `needle_files` "
+        "(do not require them in `prompt`, penalize `no_leakage` only if `prompt` leaks them, and "
+        "never flag hidden evaluator-only fields like `invariants` as leaks)."
+    ),
+    "spec_decode_suite": (
+        "Pillar audit contract (`spec_decode_suite`): Strictly audit `starter_code`, long-output "
+        "`reference_solution`, deterministic `test_suite`, and >= 2 non-trivial compact-patch "
+        "`mutants` (2 strong mutants satisfy the contract; hidden evaluator fields are never shown "
+        "to the model)."
+    ),
+}
+
+
+def _qa_pillar_directive(pillar: str) -> str:
+    return _QA_PILLAR_DIRECTIVES.get(
+        pillar,
+        (
+            f"Pillar audit contract (`{pillar}`): Audit strictly against this pillar's schema "
+            "and verification contract."
+        ),
+    )
+
+
 def _strip_assembled_distractors_for_qa(task_obj: dict[str, Any]) -> dict[str, Any]:
-    """Ensure Haiku QA critic never receives a >100K assembled repo prompt (avoids 5x >100K tier)."""
-    serialized = json.dumps(task_obj, sort_keys=True)
+    """Strip stale prior QA metadata and guard Haiku QA against >100K assembled repo prompts."""
+    cleaned = {k: v for k, v in task_obj.items() if k not in _STALE_QA_METADATA_KEYS}
+    serialized = json.dumps(cleaned, sort_keys=True)
     est_tokens = estimate_text_tokens(serialized, apply_inflation=True)
     if est_tokens > HAIKU_MAX_QA_PROMPT_TOKENS:
         raise ValueError(
-            f"Candidate task {task_obj.get('task_id')!r} estimates {est_tokens} tokens, exceeding "
+            f"Candidate task {cleaned.get('task_id')!r} estimates {est_tokens} tokens, exceeding "
             f"Haiku <=100K QA guard ({HAIKU_MAX_QA_PROMPT_TOKENS}). Audit pre-assembly kv128k skeletons "
             "before Gate 3 distractor expansion."
         )
-    return task_obj
+    return cleaned
 
 
 def build_user_prompt(
@@ -1095,15 +1219,18 @@ def build_user_prompt(
         task_obj = candidate_task if candidate_task is not None else _build_smoke_qa_draft(index)
         task_obj = _strip_assembled_distractors_for_qa(task_obj)
         audited_id = str(task_obj.get("task_id") or task_id)
+        audited_pillar = str(task_obj.get("pillar", "unknown"))
         meta = {
             "task_id": audited_id,
             "workload_id": workload_id,
             "seed": seed,
-            "audited_pillar": str(task_obj.get("pillar", "unknown")),
+            "audited_pillar": audited_pillar,
         }
         prompt = (
-            f"Audit the following QuantCliff-128K candidate task `{audited_id}` using the QA rubric.\n"
-            f"Compliance: set eval_only=true and canary=\"{EVAL_ONLY_CANARY}\". Zero em dashes.\n"
+            f"Audit QuantCliff-128K candidate task `{audited_id}` (pillar=`{audited_pillar}`).\n"
+            f"{_qa_pillar_directive(audited_pillar)}\n"
+            f"Compliance: return compact JSON only, set eval_only=true and canary=\"{EVAL_ONLY_CANARY}\", "
+            "max 3 concise issues (<=140 chars each), repair_hint <=240 chars, zero em dashes.\n"
             "CANDIDATE TASK JSON:\n"
             + json.dumps(task_obj, sort_keys=True)
         )
@@ -1161,7 +1288,7 @@ def build_batch_request(
             "model": tier.model,
             "max_tokens": tier.max_tokens,
             "inference_geo": INFERENCE_GEO,
-            "thinking": {"type": "adaptive"},
+            "thinking": {"type": tier.thinking_type},
             "output_config": {"effort": tier.effort},
             "system": [
                 {
@@ -1206,11 +1333,16 @@ def build_wave_requests(
     profile = WAVE_PROFILES[wave]
     items: list[tuple[dict[str, Any], dict[str, Any]]] = []
 
-    if wave == "wave2-qa-repair":
+    if wave in ("wave2-qa-repair", "wave2-v11-qa-sweep"):
+        if wave == "wave2-v11-qa-sweep" and repair_items:
+            raise ValueError(
+                "wave2-v11-qa-sweep is a QA-only wave and does not accept --repair-input."
+            )
         has_real = bool(qa_candidates) or bool(repair_items)
         if not has_real and not allow_synthetic_for_estimate:
+            req_flag = "--qa-input" if wave == "wave2-v11-qa-sweep" else "--qa-input and/or --repair-input"
             raise ValueError(
-                "wave2-qa-repair requires --qa-input and/or --repair-input for live submission "
+                f"{wave} requires {req_flag} for live submission "
                 "(refusing to submit synthetic placeholder drafts)."
             )
         if has_real:
