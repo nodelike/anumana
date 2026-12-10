@@ -265,6 +265,19 @@ def tensor_from_flat(
     return MiniTensor(data, tuple(shape), dtype=dtype)
 
 
+def _resolve_torch_dtype(dtype: str) -> Any:
+    assert torch is not None
+    dtype_map = {
+        "float32": torch.float32,
+        "bfloat16": torch.bfloat16,
+        "float16": torch.float16,
+        "int32": torch.int32,
+        "int64": torch.int64,
+        "uint8": torch.uint8,
+    }
+    return dtype_map.get(dtype, torch.float32)
+
+
 def make_randn(
     shape: Sequence[int],
     *,
@@ -274,8 +287,15 @@ def make_randn(
     seed: int = 0,
     use_torch: bool | None = None,
 ) -> Any:
+    should_use_torch = HAS_TORCH if use_torch is None else (use_torch and HAS_TORCH)
+    shape_t = tuple(int(d) for d in shape)
+    n = _numel(shape_t)
+    if should_use_torch and torch is not None and n > 65536:
+        gen = torch.Generator(device="cpu").manual_seed(int(seed))
+        td = _resolve_torch_dtype(dtype)
+        t = torch.randn(shape_t, generator=gen, dtype=torch.float32) * float(scale)
+        return t.to(dtype=td).to(device=device)
     rng = random.Random(seed)
-    n = _numel(tuple(int(d) for d in shape))
     vals = [rng.gauss(0.0, 1.0) * scale for _ in range(n)]
     return tensor_from_flat(vals, shape, dtype=dtype, device=device, use_torch=use_torch)
 
@@ -290,8 +310,15 @@ def make_uniform(
     seed: int = 0,
     use_torch: bool | None = None,
 ) -> Any:
+    should_use_torch = HAS_TORCH if use_torch is None else (use_torch and HAS_TORCH)
+    shape_t = tuple(int(d) for d in shape)
+    n = _numel(shape_t)
+    if should_use_torch and torch is not None and n > 65536:
+        gen = torch.Generator(device="cpu").manual_seed(int(seed))
+        td = _resolve_torch_dtype(dtype)
+        t = torch.empty(shape_t, dtype=torch.float32).uniform_(float(low), float(high), generator=gen)
+        return t.to(dtype=td).to(device=device)
     rng = random.Random(seed)
-    n = _numel(tuple(int(d) for d in shape))
     vals = [rng.uniform(low, high) for _ in range(n)]
     return tensor_from_flat(vals, shape, dtype=dtype, device=device, use_torch=use_torch)
 
@@ -304,7 +331,13 @@ def make_full(
     device: str = "cpu",
     use_torch: bool | None = None,
 ) -> Any:
-    n = _numel(tuple(int(d) for d in shape))
+    should_use_torch = HAS_TORCH if use_torch is None else (use_torch and HAS_TORCH)
+    shape_t = tuple(int(d) for d in shape)
+    n = _numel(shape_t)
+    if should_use_torch and torch is not None and n > 65536:
+        td = _resolve_torch_dtype(dtype)
+        return torch.full(shape_t, fill_value, dtype=td, device="cpu").to(device=device)
+    n = _numel(shape_t)
     vals = [fill_value] * n
     return tensor_from_flat(vals, shape, dtype=dtype, device=device, use_torch=use_torch)
 

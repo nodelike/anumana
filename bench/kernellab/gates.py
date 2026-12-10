@@ -1487,10 +1487,13 @@ def benchmark_l2_flushed(
 # ---------------------------------------------------------------------------
 
 def parse_ncu_metrics_output(stdout: str) -> Dict[str, Any]:
-    """Parse Nsight Compute table output into structured numeric metrics."""
-    parsed: Dict[str, Any] = {}
-    kernel_name: Optional[str] = None
-    launch_cfg: Optional[str] = None
+    """Parse Nsight Compute table output into structured numeric metrics.
+
+    When multiple kernels are captured (e.g. split-KV stage 1 + combine),
+    returns metrics for the dominant (longest gpu_time_us) kernel.
+    """
+    blocks: List[Dict[str, Any]] = []
+    current: Dict[str, Any] = {}
 
     for raw_line in (stdout or "").splitlines():
         line = raw_line.strip()
@@ -1498,9 +1501,13 @@ def parse_ncu_metrics_output(stdout: str) -> Dict[str, Any]:
             continue
         # Match kernel header line like: fused_recurrent_gated_delta_rule_fwd_kernel (4096, 1, 1)x(32, 1, 1), Context 1...
         m_kern = re.match(r"^([A-Za-z0-9_:<>,\s\*]+?)\s+(\(\d+,\s*\d+,\s*\d+\)x\(\d+,\s*\d+,\s*\d+\)),", line)
-        if m_kern and kernel_name is None:
-            kernel_name = m_kern.group(1).strip()
-            launch_cfg = m_kern.group(2).strip()
+        if m_kern:
+            if current:
+                blocks.append(current)
+            current = {
+                "kernel_name": m_kern.group(1).strip(),
+                "launch_config": m_kern.group(2).strip(),
+            }
             continue
 
         for metric in NCU_METRICS:
@@ -1525,23 +1532,30 @@ def parse_ncu_metrics_output(stdout: str) -> Dict[str, Any]:
                         val = val * 1000.0
                     elif unit == "s":
                         val = val * 1e6
-                    parsed["gpu_time_us"] = round(val, 4)
+                    current["gpu_time_us"] = round(val, 4)
                 elif metric == "dram__throughput.avg.pct_of_peak_sustained_elapsed":
-                    parsed["dram_throughput_pct"] = round(val, 2)
+                    current["dram_throughput_pct"] = round(val, 2)
                 elif metric == "sm__warps_active.avg.pct_of_peak_sustained_active":
-                    parsed["warps_active_pct"] = round(val, 2)
+                    current["warps_active_pct"] = round(val, 2)
                 elif metric == "smsp__warp_issue_stalled_long_scoreboard_per_warp_active.pct":
-                    parsed["stall_long_scoreboard_pct"] = round(val, 2)
+                    current["stall_long_scoreboard_pct"] = round(val, 2)
                 elif metric == "smsp__warp_issue_stalled_barrier_per_warp_active.pct":
-                    parsed["stall_barrier_pct"] = round(val, 2)
+                    current["stall_barrier_pct"] = round(val, 2)
                 elif metric == "smsp__warp_issue_stalled_wait_per_warp_active.pct":
-                    parsed["stall_wait_pct"] = round(val, 2)
+                    current["stall_wait_pct"] = round(val, 2)
 
-    if kernel_name:
-        parsed["kernel_name"] = kernel_name
-    if launch_cfg:
-        parsed["launch_config"] = launch_cfg
-    return parsed
+    if current:
+        blocks.append(current)
+
+    metric_blocks = [b for b in blocks if any(k in b for k in ("gpu_time_us", "dram_throughput_pct", "warps_active_pct"))]
+    if not metric_blocks:
+        return {}
+    if len(metric_blocks) == 1:
+        return metric_blocks[0]
+    best = max(metric_blocks, key=lambda b: float(b.get("gpu_time_us", 0.0)))
+    best["kernels_profiled"] = len(metric_blocks)
+    best["total_gpu_time_us"] = round(sum(float(b.get("gpu_time_us", 0.0)) for b in metric_blocks), 4)
+    return best
 
 
 def parse_ptxas_output(stderr: str) -> Dict[str, Any]:
@@ -1600,7 +1614,7 @@ def build_ncu_command(
     ncu_bin: Optional[str] = None,
     use_sudo: bool = True,
     kernel_regex: Optional[str] = None,
-    launch_count: int = 1,
+    launch_count: int = 4,
 ) -> List[str]:
     ncu = ncu_bin or _find_cuda_binary("ncu") or "/usr/local/cuda/bin/ncu"
     py = python_bin or sys.executable
@@ -1608,6 +1622,7 @@ def build_ncu_command(
     if use_sudo:
         cmd.extend(["sudo", "-n"])
     cmd.append(ncu)
+    cmd.extend(["--profile-from-start", "off"])
     if kernel_regex:
         cmd.extend(["--kernel-name", f"regex:{kernel_regex}"])
     cmd.extend(
@@ -1939,13 +1954,33 @@ def _run_worker_ncu(task_name: str, candidate_path: str) -> int:
     cand_fn, _ = load_candidate_entrypoint(candidate_path, task_name)
     if task_name == "gdn_recurrent_sm120":
         inp = make_gdn_inputs(batch_size=16, seq_len=1, num_heads=16, head_dim=128, device="cuda", seed=202)
-        torch.cuda.synchronize()
+        # Warm up JIT compilation before toggling cudaProfilerStart
         _call_gdn(cand_fn, inp)
+        h0_prof = tensor_clone(inp["initial_state"])
+        torch.cuda.synchronize()
+        torch.cuda.cudart().cudaProfilerStart()
+        cand_fn(
+            inp["q"],
+            inp["k"],
+            inp["v"],
+            g=inp["g"],
+            beta=inp["beta"],
+            initial_state=h0_prof,
+            output_final_state=True,
+            use_qk_l2norm_in_kernel=True,
+            cu_seqlens=inp["cu_seqlens"],
+        )
+        torch.cuda.synchronize()
+        torch.cuda.cudart().cudaProfilerStop()
     elif task_name == "kv4_paged_decode_sm120":
         inp = make_kv4_inputs(seq_lens=[8192] * 4, num_q_heads=16, num_kv_heads=2, head_dim=128, page_size=16, device="cuda", seed=202)
-        torch.cuda.synchronize()
+        # Warm up JIT compilation before toggling cudaProfilerStart
         _call_kv4(cand_fn, inp)
-    torch.cuda.synchronize()
+        torch.cuda.synchronize()
+        torch.cuda.cudart().cudaProfilerStart()
+        _call_kv4(cand_fn, inp)
+        torch.cuda.synchronize()
+        torch.cuda.cudart().cudaProfilerStop()
     return 0
 
 
