@@ -15,7 +15,9 @@ Most quantization evaluations stop at 512-token perplexity or aggregate scores t
 
 ### Study #1: `Qwen4-35B-A3B` Full 6-Point BPW Curve + 128K KV Sweep (`300/300` & `77/77`, 0 infra errors)
 
-Running `Qwen/Qwen4-35B-A3B` from 16-bit down to 2.1-bit across real serving engines (`vLLM`, `oMLX`, `llama.cpp`) showed aggregate pass@1 staying flat from 16-bit to 3-bit (`64.0%` to `66.0%`) while exposing three sharp cliffs ([full 6-point BPW curve & KV sweep tables](https://github.com/nodelike/QuantCliff-128K/blob/main/results/qwen4_bpw_curve_compare.md), [isolated 128K KV sweep](https://github.com/nodelike/QuantCliff-128K/blob/main/results/qwen4_kv_sweep_compare.md)):
+**Full write-up:** [Report #1: The Qwen4-35B-A3B Quantization Cliff (16-bit to 2.1-bit + 128K KV Sweep)](reports/01-qwen4-quantcliff-curve.md)
+
+Running `Qwen/Qwen4-35B-A3B` from 16-bit down to 2.1-bit across real serving engines (`vLLM`, `oMLX`, `llama.cpp`) showed aggregate pass@1 staying flat from 16-bit to 3-bit (`64.0%` to `66.0%`) while exposing three sharp cliffs ([Report #1](reports/01-qwen4-quantcliff-curve.md), [6-point BPW raw tables](https://github.com/nodelike/QuantCliff-128K/blob/main/results/qwen4_bpw_curve_compare.md), [isolated 128K KV sweep](https://github.com/nodelike/QuantCliff-128K/blob/main/results/qwen4_kv_sweep_compare.md)):
 
 - **True cliff starts below 3 bits (`UD-IQ2_XXS`, ~2.1 bpw):** Overall pass@1 drops **-5.0 pp** to `60.7% (182/300)`: `precision_code` falls **-7.3 pp** (`69.8% -> 62.5%`, SQLite `-12.5 pp`) and `tool_recovery` falls **-5.3 pp** (`53.7% -> 48.4%`), while 128K retrieval stays intact (`92.2%` overall, `94.7%` at 128K).
 - **At 4-bit, format beats raw bit-width on long-horizon coding:** `RadixArk NVFP4` (`65.0%`, `90.9 tok/s`, `spec_decode_suite` `15.6%`) beats 4-bit GGUF `UD-Q4_K_M` (`64.0%`, `78.9 tok/s`), where `spec_decode_suite` collapses **-75% relative** to `6.2% (2/32)`. Even 3-bit MLX `oQ3e-mtp` (`66.0%`, `spec_decode_suite` `15.6%`) holds **2.5x higher** than `UD-Q4_K_M`.
@@ -55,6 +57,7 @@ Headline `apple-m5-32gb` throughput (`927 tok/s` cold prefill, `46.8 tok/s` deco
 anumana/
 ├── hardware/         # Registry-aligned hardware specs keyed by device slug
 ├── recipes/          # Copy-paste serving configs per device (e.g. recipes/apple-m5-32gb/)
+├── reports/          # Deep-dive empirical reports and Aura Noir visual cards
 ├── bench/            # Drop radar, QuantCliff-128K pipeline, Ghostty streaming CLI, lab-gate runner, and registry exporter
 └── results/          # Raw timestamped JSON runs + reproducible Markdown result cards
 ```
