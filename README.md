@@ -13,15 +13,16 @@ Most quantization evaluations stop at 512-token perplexity or aggregate scores t
 
 ## Latest Findings
 
-### Study #1: `Qwen4-35B-A3B` Precision & KV Curve (`QuantCliff-Lite-300`, 0 infra aborts)
+### Study #1: `Qwen4-35B-A3B` Full 6-Point BPW Curve + 128K KV Sweep (`300/300` & `77/77`, 0 infra errors)
 
-Running `Qwen/Qwen4-35B-A3B` end-to-end across real serving engines (`vLLM`, `oMLX`, `llama.cpp`) showed aggregate scores sitting almost flat (`64.0%` to `66.0%`) while hiding two sharp cliffs:
+Running `Qwen/Qwen4-35B-A3B` from 16-bit down to 2.1-bit across real serving engines (`vLLM`, `oMLX`, `llama.cpp`) showed aggregate pass@1 staying flat from 16-bit to 3-bit (`64.0%` to `66.0%`) while exposing three sharp cliffs ([full 6-point BPW curve & KV sweep tables](https://github.com/nodelike/QuantCliff-128K/blob/main/results/qwen4_bpw_curve_compare.md), [isolated 128K KV sweep](https://github.com/nodelike/QuantCliff-128K/blob/main/results/qwen4_kv_sweep_compare.md)):
 
-- **Format matters more than bit-width on long-horizon coding:** 4-bit GGUF (`UD-Q4_K_M`, `llama-server`) collapsed **-75% relative** on `spec_decode_suite` (`25.0% -> 6.2%`, `2/32`), while 4-bit `NVFP4` (`15.6%`) and even 3-bit MLX `oQ3e-mtp` (`15.6%`) held **2.5x higher** on the same tasks.
-- **8-bit KV cache is lossless; 4-bit KV is a trap:** Both `FP8` KV (`90.9%` overall, `94.7%` at 128K) and `affine8` KV (`94.8%` overall, `94.7%` at 128K) held up cleanly at 128K, while `Q4_0` KV dropped **-6.5 pp** overall (`94.8% -> 88.3%`), crashed **-15.0 pp at 64K (`75.0%`)**, and slowed decode **5.2x (`78.9 -> 15.2 tok/s`)**.
-- **Aggregate parity hides symmetric task churn:** Even `BF16` vs `FP8` on the exact same GPU and `vLLM` server flipped **43/300 (14.3%)** individual task outcomes (`BF16` vs 3-bit `oQ3e-mtp` flipped **37/300 = 12.3%**).
+- **True cliff starts below 3 bits (`UD-IQ2_XXS`, ~2.1 bpw):** Overall pass@1 drops **-5.0 pp** to `60.7% (182/300)`: `precision_code` falls **-7.3 pp** (`69.8% -> 62.5%`, SQLite `-12.5 pp`) and `tool_recovery` falls **-5.3 pp** (`53.7% -> 48.4%`), while 128K retrieval stays intact (`92.2%` overall, `94.7%` at 128K).
+- **At 4-bit, format beats raw bit-width on long-horizon coding:** `RadixArk NVFP4` (`65.0%`, `90.9 tok/s`, `spec_decode_suite` `15.6%`) beats 4-bit GGUF `UD-Q4_K_M` (`64.0%`, `78.9 tok/s`), where `spec_decode_suite` collapses **-75% relative** to `6.2% (2/32)`. Even 3-bit MLX `oQ3e-mtp` (`66.0%`, `spec_decode_suite` `15.6%`) holds **2.5x higher** than `UD-Q4_K_M`.
+- **8-bit KV is lossless at 128K; 4-bit KV is a trap:** Both `FP8` KV (`+1.3 pp` vs BF16 KV on the same FP8 weights, `90.9%` overall, `94.7%` at 128K, `66.1 tok/s`) and `affine8` KV (`94.8%` overall, `94.7%` at 128K) hold up cleanly at 128K, while `Q4_0` KV drops **-6.5 pp** overall (`94.8% -> 88.3%`), crashes **-15.0 pp at 64K (`75.0%`)**, and cuts decode speed ~4-5x (`15.2 tok/s`).
+- **Aggregate parity hides symmetric task churn:** Even `BF16` vs `FP8` on the exact same GPU and `vLLM` server flipped **43/300 (14.3%)** individual task outcomes (`BF16` vs 3-bit `oQ3e-mtp` flipped **37/300 = 12.3%**, `BF16` vs `UD-IQ2_XXS` flipped **45/300 = 15.0%** with `30` regressions vs `15` improvements).
 
-*Next studies in flight on the leaderboard:* `Qwen4-35B-A3B` 2-bit (`UD-IQ2_XXS`), `Nanbeige4.3-3B` (2x looped dense), `Inkling-2-Mini` (3x looped MoE), and `Gemma-4-26B-A4B-it` (PTQ vs official Google QAT).
+*Next studies on the leaderboard:* `Nanbeige4.3-3B` (2x looped dense), `Inkling-2-Mini` (3x looped MoE), and `Gemma-4-26B-A4B-it` (PTQ vs official Google QAT).
 
 ## Frontier Drop Radar (`bench/radar.py`)
 
