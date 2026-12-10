@@ -968,7 +968,12 @@ def build_dry_run_manifest(
     for req, meta in items:
         params = req["params"]
         seed_meta = meta.get("seed_meta") or {}
-        audited_pillar = str(seed_meta.get("audited_pillar") or meta.get("pillar") or "unknown")
+        audited_pillar = str(
+            seed_meta.get("audited_pillar")
+            or seed_meta.get("repaired_pillar")
+            or meta.get("pillar")
+            or "unknown"
+        )
         model = str(params.get("model") or "")
         thinking_type = str((params.get("thinking") or {}).get("type") or "default")
         inference_geo = str(params.get("inference_geo") or "")

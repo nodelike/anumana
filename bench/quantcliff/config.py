@@ -51,6 +51,8 @@ DEFAULT_FULL_BUDGET_USD = 192.00
 DEFAULT_SMOKE_BUDGET_USD = 3.50
 DEFAULT_RECHECK_BUDGET_USD = 2.00
 DEFAULT_V11_QA_SWEEP_BUDGET_USD = 2.10
+DEFAULT_V11_SURGICAL_REPAIR_BUDGET_USD = 1.25
+V11_SURGICAL_REPAIR_MAX_TOKENS = 12288
 
 # Context buckets and needle depths for Pillar 2 (kv128k_repo)
 KV128K_BUCKETS = (16384, 32768, 65536, 131072)
@@ -323,6 +325,11 @@ WAVE_PROFILES: dict[str, dict[str, int]] = {
     "wave2-v11-qa-sweep": {
         "qa_critic": 2632,
     },
+    # Wave 2 v1.1: Final kishore.sensei surgical non-Lite repair pass (8 Opus + 10 Sonnet, <= $1.25 hard cap)
+    "wave2-v11-surgical-repair": {
+        "repair_opus": 8,
+        "repair_sonnet": 10,
+    },
     # Full planned budget projection across all waves
     "full-plan": {
         "precision_code": 950,
@@ -347,6 +354,8 @@ def default_budget_for_wave(wave: str) -> float:
         return DEFAULT_RECHECK_BUDGET_USD
     if wave == "wave2-v11-qa-sweep":
         return DEFAULT_V11_QA_SWEEP_BUDGET_USD
+    if wave == "wave2-v11-surgical-repair":
+        return DEFAULT_V11_SURGICAL_REPAIR_BUDGET_USD
     return DEFAULT_FULL_BUDGET_USD
 
 

@@ -940,6 +940,59 @@ def validate_spec_decode_suite(record: dict[str, Any]) -> list[str]:
     return errors
 
 
+def normalize_qa_critic_record(record: Any) -> tuple[dict[str, Any] | None, list[str]]:
+    """Gracefully extract valid 1..5 QA rubric scores even if Haiku omitted wrapper canary/eval_only or emitted an em dash.
+
+    Sanitizes any em dashes inside Haiku's own issues/repair_hint strings without touching candidate tasks.
+    """
+    if not isinstance(record, dict):
+        return None, ["qa record must be a JSON object"]
+    errors: list[str] = []
+    tid = _require_nonempty_str(record, "task_id", errors)
+    scores: dict[str, int] = {}
+    for score_key in ("spec_clarity", "no_leakage", "edge_case_depth"):
+        val = record.get(score_key)
+        if isinstance(val, bool) or not isinstance(val, int) or not (1 <= val <= 5):
+            errors.append(f"{score_key} must be an integer in 1..5")
+        else:
+            scores[score_key] = val
+
+    raw_issues = record.get("issues")
+    if raw_issues is None:
+        clean_issues: list[str] = []
+    elif isinstance(raw_issues, list) and all(isinstance(x, str) for x in raw_issues):
+        clean_issues = [x.replace(EM_DASH, " - ") for x in raw_issues]
+    else:
+        errors.append("issues must be a list of strings")
+        clean_issues = []
+
+    raw_hint = record.get("repair_hint")
+    if raw_hint is None:
+        clean_hint = ""
+    elif isinstance(raw_hint, str):
+        clean_hint = raw_hint.replace(EM_DASH, " - ")
+    else:
+        errors.append("repair_hint must be a string")
+        clean_hint = ""
+
+    if errors:
+        return None, errors
+
+    normalized = {
+        "task_id": tid,
+        "spec_clarity": scores["spec_clarity"],
+        "no_leakage": scores["no_leakage"],
+        "edge_case_depth": scores["edge_case_depth"],
+        "eval_only_compliant": bool(record["eval_only_compliant"]) if isinstance(record.get("eval_only_compliant"), bool) else True,
+        "pass_qa": bool(record["pass_qa"]) if isinstance(record.get("pass_qa"), bool) else (min(scores.values()) >= 4),
+        "issues": clean_issues,
+        "repair_hint": clean_hint,
+        "eval_only": True,
+        "canary": EVAL_ONLY_CANARY,
+    }
+    return normalized, []
+
+
 def validate_qa_critic(record: dict[str, Any]) -> list[str]:
     errors = check_eval_only_compliance(record) + check_no_em_dash(record)
     _require_nonempty_str(record, "task_id", errors)

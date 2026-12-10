@@ -49,6 +49,8 @@ from bench.quantcliff.config import (
     DEFAULT_RECHECK_BUDGET_USD,
     DEFAULT_SMOKE_BUDGET_USD,
     DEFAULT_V11_QA_SWEEP_BUDGET_USD,
+    DEFAULT_V11_SURGICAL_REPAIR_BUDGET_USD,
+    V11_SURGICAL_REPAIR_MAX_TOKENS,
     WAVE_PROFILES,
     MIN_SHARED_SYSTEM_TOKENS,
     PROMPT_CACHE_CONTROL,
@@ -1267,6 +1269,180 @@ class ConfigPricingAndPromptsTests(unittest.TestCase):
             self.assertEqual(passed_rows[0]["qa_score"], 5.0)
             self.assertIs(passed_rows[0]["qa_pass"], True)
             self.assertEqual(passed_rows[0]["qa_issues"], [])
+
+    def test_qa_merge_normalizes_rubric_booleans_wrapper_omissions_and_gate5(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="qc_qa_norm_") as td:
+            tdir = Path(td)
+            t_mismatch = _sample_python_precision_task("qc_norm_mismatch")
+            t_wrapper = _sample_tool_recovery_task("qc_wrapper_omitted")
+            t_emdash = _sample_spec_decode_task("qc_haiku_emdash")
+            t_bad_gate5 = dict(_sample_python_precision_task("qc_real_gate5_fail"))
+            t_bad_gate5["canary"] = "WRONG_CANARY"
+
+            tasks_in = tdir / "tasks.jsonl"
+            tasks_in.write_text(
+                "\n".join(json.dumps(t) for t in (t_mismatch, t_wrapper, t_emdash, t_bad_gate5)) + "\n",
+                encoding="utf-8",
+            )
+
+            def _batch_row(cid: str, payload: dict[str, Any]) -> str:
+                return json.dumps(
+                    {
+                        "custom_id": cid,
+                        "result": {
+                            "type": "succeeded",
+                            "message": {
+                                "model": HAIKU_MODEL,
+                                "content": [{"type": "text", "text": json.dumps(payload)}],
+                            },
+                        },
+                    }
+                )
+
+            qa_dl = tdir / "qa_v11_norm.jsonl"
+            qa_dl.write_text(
+                "\n".join(
+                    [
+                        # Haiku rubric-boolean mismatch: all >=4 + valid Gate 5, yet Haiku emitted pass_qa=False
+                        _batch_row(
+                            "qc_w2v11_0",
+                            {
+                                "task_id": "qc_norm_mismatch",
+                                "spec_clarity": 4,
+                                "no_leakage": 4,
+                                "edge_case_depth": 4,
+                                "eval_only_compliant": False,
+                                "pass_qa": False,
+                                "issues": ["mild nitpick note"],
+                                "repair_hint": "",
+                                "eval_only": True,
+                                "canary": EVAL_ONLY_CANARY,
+                            },
+                        ),
+                        # Haiku omitted eval_only & canary on its own wrapper JSON
+                        _batch_row(
+                            "qc_w2v11_1",
+                            {
+                                "task_id": "qc_wrapper_omitted",
+                                "spec_clarity": 5,
+                                "no_leakage": 4,
+                                "edge_case_depth": 4,
+                                "eval_only_compliant": True,
+                                "pass_qa": True,
+                                "issues": [],
+                                "repair_hint": "",
+                            },
+                        ),
+                        # Haiku emitted an em dash inside its own issues string (min_score=3 -> repair)
+                        _batch_row(
+                            "qc_w2v11_2",
+                            {
+                                "task_id": "qc_haiku_emdash",
+                                "spec_clarity": 3,
+                                "no_leakage": 4,
+                                "edge_case_depth": 4,
+                                "eval_only_compliant": True,
+                                "pass_qa": False,
+                                "issues": [f"Spec ambiguity {EM_DASH} clarify boundary"],
+                                "repair_hint": f"Tighten contract {EM_DASH} specify edge rule.",
+                                "eval_only": True,
+                                "canary": EVAL_ONLY_CANARY,
+                            },
+                        ),
+                        # Candidate actually fails Gate 5 even though Haiku scored (5,5,5) + pass_qa=True
+                        _batch_row(
+                            "qc_w2v11_3",
+                            {
+                                "task_id": "qc_real_gate5_fail",
+                                "spec_clarity": 5,
+                                "no_leakage": 5,
+                                "edge_case_depth": 5,
+                                "eval_only_compliant": True,
+                                "pass_qa": True,
+                                "issues": [],
+                                "repair_hint": "",
+                                "eval_only": True,
+                                "canary": EVAL_ONLY_CANARY,
+                            },
+                        ),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            out_pass = tdir / "qa_passed.jsonl"
+            out_rep = tdir / "qa_repair.jsonl"
+            rc = cli_main(
+                [
+                    "qa-merge",
+                    "--tasks",
+                    str(tasks_in),
+                    "--qa-results",
+                    str(qa_dl),
+                    "--out",
+                    str(out_pass),
+                    "--repair-out",
+                    str(out_rep),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            passed_rows = {r["task_id"]: r for r in (json.loads(l) for l in out_pass.read_text(encoding="utf-8").splitlines() if l.strip())}
+            repair_rows = {r["task_id"]: r for r in (json.loads(l) for l in out_rep.read_text(encoding="utf-8").splitlines() if l.strip())}
+
+            # All 4 tasks accounted for (0 missing, 0 invalid)
+            self.assertEqual(sorted(passed_rows.keys()), ["qc_norm_mismatch", "qc_wrapper_omitted"])
+            self.assertEqual(sorted(repair_rows.keys()), ["qc_haiku_emdash", "qc_real_gate5_fail"])
+
+            self.assertEqual(passed_rows["qc_norm_mismatch"]["qa_score"], 4.0)
+            self.assertIs(passed_rows["qc_norm_mismatch"]["qa_pass"], True)
+            self.assertEqual(passed_rows["qc_norm_mismatch"]["qa_issues"], [])
+            self.assertIs(passed_rows["qc_norm_mismatch"]["qa_audit"]["raw_pass_qa"], False)
+
+            self.assertEqual(passed_rows["qc_wrapper_omitted"]["qa_score"], 4.33)
+            self.assertIs(passed_rows["qc_wrapper_omitted"]["qa_pass"], True)
+
+            # Em dashes inside Haiku's issues/repair_hint must be sanitized out
+            self.assertNotIn(EM_DASH, out_pass.read_text(encoding="utf-8"))
+            self.assertNotIn(EM_DASH, out_rep.read_text(encoding="utf-8"))
+            self.assertIs(repair_rows["qc_haiku_emdash"]["task"]["qa_pass"], False)
+
+            # Gate 5 violation must deterministically fail QA even with (5,5,5)
+            self.assertIs(repair_rows["qc_real_gate5_fail"]["task"]["qa_pass"], False)
+            self.assertIs(repair_rows["qc_real_gate5_fail"]["qa_audit"]["eval_only_compliant"], False)
+            self.assertTrue(any("gate5 compliance" in d for d in repair_rows["qc_real_gate5_fail"]["diagnostics"]))
+
+    def test_v11_surgical_repair_wave_guards_and_non_overlapping_ids(self) -> None:
+        self.assertEqual(DEFAULT_V11_SURGICAL_REPAIR_BUDGET_USD, 1.25)
+        self.assertEqual(default_budget_for_wave("wave2-v11-surgical-repair"), 1.25)
+        self.assertEqual(V11_SURGICAL_REPAIR_MAX_TOKENS, 12288)
+        self.assertEqual(WAVE_PROFILES["wave2-v11-surgical-repair"], {"repair_opus": 8, "repair_sonnet": 10})
+
+        prec_task = dict(_sample_python_precision_task("qc_rep_prec_01"))
+        prec_task["qa_audit"] = {"stale": True}
+        prec_task["qa_pass"] = False
+        spec_task = _sample_spec_decode_task("qc_rep_spec_01")
+
+        # Repair-only wave refuses synthetic live drafts and refuses --qa-input
+        with self.assertRaises(ValueError):
+            build_wave_requests("wave2-v11-surgical-repair")
+        with self.assertRaises(ValueError):
+            build_wave_requests("wave2-v11-surgical-repair", qa_candidates=[prec_task])
+
+        rep_items = [
+            (prec_task, ["Fix self-contradictory len==0 rule"], "opus"),
+            (spec_task, ["Remove dead retry_max line"], "sonnet"),
+        ]
+        v11r_reqs = build_wave_requests("wave2-v11-surgical-repair", repair_items=rep_items)
+        w2_reqs = build_wave_requests("wave2-qa-repair", repair_items=rep_items)
+        v11r_cids = {req["custom_id"] for req, _ in v11r_reqs}
+        w2_cids = {req["custom_id"] for req, _ in w2_reqs}
+        self.assertTrue(all(cid.startswith("qc_w2v11r_rep_") for cid in v11r_cids))
+        self.assertTrue(v11r_cids.isdisjoint(w2_cids))
+        for req, _ in v11r_reqs:
+            self.assertEqual(req["params"]["max_tokens"], 12288)
+            self.assertNotIn('"qa_audit"', req["params"]["messages"][0]["content"])
+            self.assertNotIn('"qa_pass"', req["params"]["messages"][0]["content"])
 
     def test_batch_payloads_pinned_models_cache_effort_and_canary(self) -> None:
         for wl, sys_text in SYSTEM_PROMPTS.items():

@@ -33,7 +33,11 @@ from .config import (
 from .eval_runner import build_comparison_summary, render_comparison_markdown, run_eval_suite
 from .export_parquet import ParquetDependencyError, export_dataset
 from .prompts import build_wave_requests
-from .schemas import validate_qa_critic
+from .schemas import (
+    check_eval_only_compliance,
+    check_no_em_dash,
+    normalize_qa_critic_record,
+)
 from .verifier import (
     ContaminationScanner,
     MinHashDeduplicator,
@@ -380,7 +384,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
 
 def cmd_qa_merge(args: argparse.Namespace) -> int:
-    """Join Haiku QA critic results onto verified tasks, writing passed tasks and repair JSONL."""
+    """Join Haiku QA critic results onto verified tasks deterministically, writing passed and repair JSONL."""
     tasks = _load_multi_jsonl(args.tasks)
     raw_qa = _load_multi_jsonl(args.qa_results)
     qa_records, qa_parse_errors = _extract_candidate_records(raw_qa)
@@ -388,10 +392,11 @@ def cmd_qa_merge(args: argparse.Namespace) -> int:
     qa_by_id: dict[str, dict[str, Any]] = {}
     invalid_qa = 0
     for q in qa_records:
-        if validate_qa_critic(q):
+        norm_q, errs = normalize_qa_critic_record(q)
+        if norm_q is None or errs:
             invalid_qa += 1
             continue
-        qa_by_id[str(q["task_id"])] = q
+        qa_by_id[str(norm_q["task_id"])] = norm_q
 
     passed_out: list[dict[str, Any]] = []
     repair_out: list[dict[str, Any]] = []
@@ -404,16 +409,30 @@ def cmd_qa_merge(args: argparse.Namespace) -> int:
             missing_qa += 1
             continue
         qa_score = round((int(q["spec_clarity"]) + int(q["no_leakage"]) + int(q["edge_case_depth"])) / 3.0, 2)
-        qa_passed = bool(q["pass_qa"] is True and q["eval_only_compliant"] is True)
+        gate5_errors = check_eval_only_compliance(task) + check_no_em_dash(task)
+        task_gate5_ok = not gate5_errors
+        rubric_scores_ok = (
+            int(q["spec_clarity"]) >= 4
+            and int(q["no_leakage"]) >= 4
+            and int(q["edge_case_depth"]) >= 4
+        )
+        qa_passed = bool(task_gate5_ok and rubric_scores_ok)
+        norm_audit = dict(q)
+        norm_audit["raw_pass_qa"] = bool(q["pass_qa"])
+        norm_audit["raw_eval_only_compliant"] = bool(q["eval_only_compliant"])
+        norm_audit["eval_only_compliant"] = task_gate5_ok
+        norm_audit["pass_qa"] = qa_passed
+
         enriched = dict(task)
         enriched["qa_score"] = qa_score
         enriched["qa_pass"] = qa_passed
-        enriched["qa_issues"] = list(q.get("issues") or [])
-        enriched["qa_audit"] = q
+        enriched["qa_issues"] = [] if qa_passed else list(q.get("issues") or [])
+        enriched["qa_audit"] = norm_audit
         if qa_passed:
             passed_out.append(enriched)
         else:
-            diags = [f"qa issue: {iss}" for iss in (q.get("issues") or [])]
+            diags = [f"gate5 compliance: {err}" for err in gate5_errors]
+            diags.extend(f"qa issue: {iss}" for iss in (q.get("issues") or []))
             if q.get("repair_hint"):
                 diags.append(f"qa repair_hint: {q['repair_hint']}")
             if not diags:
@@ -428,7 +447,7 @@ def cmd_qa_merge(args: argparse.Namespace) -> int:
                     "diagnostics": diags,
                     "tier": _infer_repair_tier(task),
                     "repairable": True,
-                    "qa_audit": q,
+                    "qa_audit": norm_audit,
                 }
             )
 

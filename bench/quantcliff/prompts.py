@@ -17,6 +17,7 @@ from .config import (
     HAIKU_MAX_QA_PROMPT_TOKENS,
     INFERENCE_GEO,
     PROMPT_CACHE_CONTROL,
+    V11_SURGICAL_REPAIR_MAX_TOKENS,
     WAVE_PROFILES,
     WORKLOAD_TIERS,
     estimate_text_tokens,
@@ -841,6 +842,8 @@ def _make_custom_id(workload_id: str, wave: str, index: int) -> str:
         short_wave = "w2"
     elif wave == "wave2-v11-qa-sweep":
         short_wave = "w2v11"
+    elif wave == "wave2-v11-surgical-repair":
+        short_wave = "w2v11r"
     elif wave == "wave0-recheck":
         short_wave = "w0r"
     else:
@@ -1237,7 +1240,8 @@ def build_user_prompt(
         return prompt, meta
 
     if workload_id in ("repair_opus", "repair_sonnet"):
-        task_obj = candidate_task if candidate_task is not None else _build_smoke_qa_draft(index)
+        raw_task = candidate_task if candidate_task is not None else _build_smoke_qa_draft(index)
+        task_obj = {k: v for k, v in raw_task.items() if k not in _STALE_QA_METADATA_KEYS}
         repaired_id = str(task_obj.get("task_id") or task_id)
         diags = failure_diagnostics or ["Strengthen edge-case tests so both mutants fail cleanly."]
         meta = {
@@ -1281,12 +1285,17 @@ def build_batch_request(
         failure_diagnostics=failure_diagnostics,
     )
     custom_id = _make_custom_id(workload_id, wave, index)
+    req_max_tokens = (
+        min(tier.max_tokens, V11_SURGICAL_REPAIR_MAX_TOKENS)
+        if wave == "wave2-v11-surgical-repair"
+        else tier.max_tokens
+    )
 
     request_item = {
         "custom_id": custom_id,
         "params": {
             "model": tier.model,
-            "max_tokens": tier.max_tokens,
+            "max_tokens": req_max_tokens,
             "inference_geo": INFERENCE_GEO,
             "thinking": {"type": tier.thinking_type},
             "output_config": {"effort": tier.effort},
@@ -1333,14 +1342,23 @@ def build_wave_requests(
     profile = WAVE_PROFILES[wave]
     items: list[tuple[dict[str, Any], dict[str, Any]]] = []
 
-    if wave in ("wave2-qa-repair", "wave2-v11-qa-sweep"):
+    if wave in ("wave2-qa-repair", "wave2-v11-qa-sweep", "wave2-v11-surgical-repair"):
         if wave == "wave2-v11-qa-sweep" and repair_items:
             raise ValueError(
                 "wave2-v11-qa-sweep is a QA-only wave and does not accept --repair-input."
             )
+        if wave == "wave2-v11-surgical-repair" and qa_candidates:
+            raise ValueError(
+                "wave2-v11-surgical-repair is a repair-only wave and does not accept --qa-input."
+            )
         has_real = bool(qa_candidates) or bool(repair_items)
         if not has_real and not allow_synthetic_for_estimate:
-            req_flag = "--qa-input" if wave == "wave2-v11-qa-sweep" else "--qa-input and/or --repair-input"
+            if wave == "wave2-v11-qa-sweep":
+                req_flag = "--qa-input"
+            elif wave == "wave2-v11-surgical-repair":
+                req_flag = "--repair-input"
+            else:
+                req_flag = "--qa-input and/or --repair-input"
             raise ValueError(
                 f"{wave} requires {req_flag} for live submission "
                 "(refusing to submit synthetic placeholder drafts)."
