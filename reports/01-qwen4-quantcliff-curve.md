@@ -148,7 +148,17 @@ This is the cleanest signal in the entire study:
 
 ---
 
-## 5. Exact Reproduction Commands
+## 5. Related Work & How This Extends It
+
+Several strong empirical studies of `Qwen4-35B-A3B` landed in the first week after launch. This report builds directly on three of them rather than re-running what they already established:
+
+- **Unsloth Dynamic v3.1 ([`unsloth.ai/docs/models/qwen4`](https://unsloth.ai/docs/models/qwen4)):** Published a 21-quant GGUF curve (`UD-IQ1_S` through `UD-Q8_K_XL`) measuring mean KLD, Top-1 agreement, 4-benchmark accuracy (GSM8K, MATH-500, CRUXEval-O, MMLU-Pro), BFCL v3 AST tool calling, and 32K/64K/128K RULER retrieval, plus an MLX Dynamic 4-bit recipe (`unsloth/Qwen4-35B-A3B-MLX-4bit`) that cut mean KLD by 87% vs stock `mlx_lm.convert -q` (`0.0432` vs `0.3356`). **What we add:** a unified cross-ecosystem evaluation across `vLLM` (BF16, FP8, `RadixArk NVFP4`), `llama.cpp` (GGUF `UD-Q4_K_M`, `UD-IQ2_XXS`), and `oMLX` (3-bit `oQ3e-mtp` on Apple M5 32GB) on identical sandbox-executed coding, stateful tool-recovery, and 128K repository tasks.
+- **vLLM & Inferact ([`vllm.ai/blog/2026-12-04-qwen4-35b-a3b`](https://vllm.ai/blog/2026-12-04-qwen4-35b-a3b)) and ISTA-DASLab `GSQ-RCO` ([`discussions/35`](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/discussions/35)):** vLLM disclosed that Qwen4 only keeps a KV cache on its 10 Qwen Sparse Attention (QSA) layers and was trained for NVFP4 KV cache. In ISTA-DASLab's `GSQ-RCO` thread, `anm2211` warned that native NVFP4 KV training does not transfer cleanly to quantized models in `llama.cpp`, and `miifanboy` measured 128K/256K WikiText-2 KLD sweeps showing `q4_0/q4_0` KV degrades sharply compared to `q8_0/q8_0` and `q5_1/q5_1`. **What we resolve:** the first isolated, executable 128K coding and repo-retrieval head-to-head on KV dtypes, confirming that `vLLM` `FP8` KV is lossless (`90.9%`, `+1.3 pp` vs BF16 KV on the same FP8 weights, `66.1 tok/s`) while `llama.cpp` `Q4_0` KV drops `-6.5 pp` overall (`-15.0 pp` at 64K) and runs `4.3x` slower (`15.2 tok/s`).
+- **MoE Router Noise Floor ([`u/Distinct-Pie2389`](https://www.reddit.com/r/LocalLLaMA/comments/1yh2ds4/), [`u/FantasticNature7590`](https://www.reddit.com/r/LocalLLaMA/comments/1yedmpg/), [`u/EvolvingDior`](https://www.reddit.com/r/LocalLLM/comments/1yh5v62/i_ran_qwen435ba3b_bf16_rtx_pro_6000_96gb_vs_3bit/)):** Community audits documented that running Qwen4 BF16 against its own BF16 reference with minor batching or placement changes already incurs `0.014 to 0.016` mean KLD and flips roughly `4.5%` of top tokens, and that roughly `150/900` BFCL tool-calling cases flip between runs even when aggregate scores stay flat. That router-churn floor matches the symmetric `12.3%` to `15.3%` task-level churn we observe from BF16 down to 3-bit before the asymmetry breaks 2:1 negative at `UD-IQ2_XXS` (`30` regressions vs `15` improvements). Following direct feedback from `u/EvolvingDior` and `u/pmttyji` on `r/LocalLLM`, our next two calibration columns will add a **BF16-vs-BF16 repeat control** (to measure the exact task-level router noise floor directly on `QuantCliff-Lite-300`) and **`ISTA-DASLab GSQ-RCO IQ3_S`** (`3.50 bpw`).
+
+---
+
+## 6. Exact Reproduction Commands
 
 ### Install the Harness & Fetch `QuantCliff-Lite-300`
 
@@ -251,7 +261,7 @@ Raw comparison artifacts are also published directly in [`nodelike/QuantCliff-12
 
 ---
 
-## 6. Honest Limitations & What's Next
+## 7. Honest Limitations & What's Next
 
 I want to be explicit about where the signal is rock-solid and where sample size or caps still leave error bars:
 
@@ -262,6 +272,7 @@ I want to be explicit about where the signal is rock-solid and where sample size
 
 ### What's Next
 
+- **BF16-vs-BF16 repeat control & `ISTA-DASLab GSQ-RCO IQ3_S` (`3.50 bpw`) calibration columns:** Directly calibrating the MoE router noise floor on `QuantCliff-Lite-300` and adding the `GSQ-RCO IQ3_S` quant requested by `r/LocalLLM` readers (`u/EvolvingDior`, `u/pmttyji`).
 - **Full `N=261` `spec_decode_suite` at `32K` output cap (`--max-tokens 32768`):** Re-running the entire 261-task long-horizon suite without 16K truncation to nail down the exact `NVFP4` vs `UD-Q4_K_M` vs `oQ3e-mtp` gap with tight confidence intervals.
 - **Multi-architecture expansion on `QuantCliff-128K`:**
   - `Nanbeige4.3-3B` (2x looped dense architecture, BF16 vs quantized)
