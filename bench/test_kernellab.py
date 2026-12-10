@@ -811,5 +811,38 @@ def gdn_recurrent_decode(
         self.assertIn("gcloud", dry["ssh_command"])
 
 
+class TestE2EVerifyHelpers(unittest.TestCase):
+    def test_qwen4_kv_vram_table_and_logprob_agreement(self) -> None:
+        from bench.kernellab.e2e_verify import (
+            compute_logprob_agreement,
+            compute_qwen4_kv_vram_table,
+            make_unique_token_prompts,
+        )
+
+        rows = compute_qwen4_kv_vram_table(batch_sizes=(1, 16), seq_lens=(131072,))
+        self.assertEqual(len(rows), 2)
+        r1 = rows[0]
+        # 10 layers * 2 (K+V) * 2 H_kv * 256 D * 131072 * 1 B = 1.25 GiB FP8
+        self.assertAlmostEqual(r1["fp8_kv_gib"], 1.25, places=4)
+        self.assertAlmostEqual(r1["bf16_kv_gib"], 2.5, places=4)
+        self.assertAlmostEqual(r1["kv4_fp32sf_gib"], 0.9375, places=4)
+        self.assertAlmostEqual(r1["kv4_fp16sf_gib"], 0.7812, places=3)
+        self.assertAlmostEqual(r1["kv4_fp8sf_gib"], 0.7031, places=3)
+        self.assertAlmostEqual(rows[1]["fp8_kv_gib"], 20.0, places=4)
+
+        agree = compute_logprob_agreement(
+            {"10": -0.1, "20": -2.5},
+            {"10": -0.12, "20": -2.4},
+        )
+        self.assertTrue(agree["top1_match"])
+        self.assertGreater(agree["prob_cosine_sim"], 0.999)
+        self.assertEqual(agree["shared_topk_overlap"], 2)
+
+        prompts = make_unique_token_prompts(4, 64)
+        self.assertEqual(len(prompts), 4)
+        self.assertEqual(len(prompts[0]["prompt_token_ids"]), 64)
+        self.assertNotEqual(prompts[0]["prompt_token_ids"], prompts[1]["prompt_token_ids"])
+
+
 if __name__ == "__main__":
     unittest.main()
