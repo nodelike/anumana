@@ -29,7 +29,7 @@ python3 bench/radar.py --dry-run --markdown
 | `apple-m5-32gb` | MacBook Pro (Apple M5, 10-core GPU) | 32 GB unified | 153 GB/s · `oMLX`, `llama.cpp`, `Splash` |
 | `apple-m2-8gb` | MacBook Air (Apple M2) | 8 GB unified | 100 GB/s · constrained 8 GB Apple Silicon |
 | `apple-m1-8gb` | MacBook Pro (Apple M1, 8-core GPU) | 8 GB unified | 68.25 GB/s · low-bandwidth 8 GB baseline |
-| `xiaomi-17-pro` | Xiaomi 17 Pro | Android / Termux | Mobile/edge local inference (`llama.cpp`) |
+| `xiaomi-17-pro` | Xiaomi 17 Pro (Snapdragon 8 Elite Gen 5) | LPDDR5X | 84.8 GB/s · mobile/edge inference (Android) |
 
 ## Verified Hardware Results
 

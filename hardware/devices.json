@@ -68,12 +68,12 @@
       "name": "Xiaomi 17 Pro",
       "device": "Xiaomi 17 Pro",
       "os": "Android (Termux)",
-      "chip": "Snapdragon",
+      "chip": "Snapdragon 8 Elite Gen 5",
       "gpu_cores": null,
       "vendor": "qualcomm",
       "backend": "vulkan",
       "vram_gb": null,
-      "bandwidth_gb_s": null,
+      "bandwidth_gb_s": 84.8,
       "match": {
         "backend": "vulkan",
         "name": "Xiaomi 17 Pro",
@@ -82,7 +82,7 @@
         ],
         "vramGb": null
       },
-      "notes": "Mobile/edge inference benchmarking; populate gpu_cores, vram_gb, bandwidth_gb_s, and exact Vulkan match from device probe"
+      "notes": "Snapdragon 8 Elite Gen 5 with 64-bit quad-channel LPDDR5X (~84.8 GB/s); populate exact vram_gb and Vulkan match from device probe"
     }
   ]
 }
