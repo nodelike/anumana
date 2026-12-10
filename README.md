@@ -1,6 +1,6 @@
 # Anumana
 
-*Anumana* (Sanskrit: *inference*). An open local-AI inference lab and workbench: we run frontier open models on real consumer Macs, phones, and single GPUs, debug real serving engines (`vLLM`, `SGLang`, `FlashInfer`, `llama.cpp`, `mlx-lm`, `oMLX`, `ExLlamaV3`), and publish deterministic configs, drop radar, and failure cliffs.
+An open local-AI inference lab and workbench: we run frontier open models on real consumer Macs, phones, and single GPUs, debug real serving engines (`vLLM`, `SGLang`, `FlashInfer`, `llama.cpp`, `mlx-lm`, `oMLX`, `ExLlamaV3`), and publish deterministic configs, drop radar, and failure cliffs.
 
 Everything here is reproducible on your own machine with zero hidden evals or cherry-picked screenshots.
 
