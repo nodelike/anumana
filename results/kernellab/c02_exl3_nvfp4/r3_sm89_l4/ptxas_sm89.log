@@ -1,0 +1,452 @@
+[1/1] /usr/local/cuda-13.0/bin/nvcc -MD -MF /tmp/kernellab-c02-exl3/build/temp.linux-x86_64-cpython-312/exllamav3/exllamav3_ext/cache/nvfp4_attn_sm120.o.d -I/home/nodelike/venv/lib/python3.12/site-packages/torch/include -I/home/nodelike/venv/lib/python3.12/site-packages/torch/include/torch/csrc/api/include -I/usr/local/cuda-13.0/include -I/home/nodelike/venv/include -I/usr/include/python3.12 -c -c /tmp/kernellab-c02-exl3/exllamav3/exllamav3_ext/cache/nvfp4_attn_sm120.cu -o /tmp/kernellab-c02-exl3/build/temp.linux-x86_64-cpython-312/exllamav3/exllamav3_ext/cache/nvfp4_attn_sm120.o -D__CUDA_NO_HALF_OPERATORS__ -D__CUDA_NO_HALF_CONVERSIONS__ -D__CUDA_NO_BFLOAT16_CONVERSIONS__ -D__CUDA_NO_HALF2_OPERATORS__ --expt-relaxed-constexpr --compiler-options ''"'"'-fPIC'"'"'' -O3 --use_fast_math -Xcudafe --diag_suppress=177 -Xcudafe --diag_suppress=20012 --compress-mode=size -DTORCH_API_INCLUDE_EXTENSION_H -DTORCH_EXTENSION_NAME=exllamav3_ext -gencode=arch=compute_89,code=sm_89 -std=c++20
+ptxas info    : 28 bytes gmem, 224 bytes cmem[4]
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li512ELi4EEvPKfS2_PT_S2_PK6__halfiiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li512ELi4EEvPKfS2_PT_S2_PK6__halfiiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 58.349 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li512ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li512ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    288 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 188 registers, used 1 barriers, 288 bytes cumulative stack size, 8224 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 90.476 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li512ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li512ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    288 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 186 registers, used 1 barriers, 288 bytes cumulative stack size, 8224 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 112.808 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li512ELi2EEvPKfS2_PT_S2_PK6__halfiiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li512ELi2EEvPKfS2_PT_S2_PK6__halfiiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 56.628 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li512ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li512ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    144 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 115 registers, used 1 barriers, 144 bytes cumulative stack size, 8224 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 60.822 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li512ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li512ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    144 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 113 registers, used 1 barriers, 144 bytes cumulative stack size, 8224 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 70.305 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li512ELi1EEvPKfS2_PT_S2_PK6__halfiiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li512ELi1EEvPKfS2_PT_S2_PK6__halfiiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 54.260 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li512ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li512ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 72 registers, used 1 barriers, 8224 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 42.806 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li512ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li512ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 75 registers, used 1 barriers, 8224 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 44.943 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li256ELi8EEvPKfS2_PT_S2_PK6__halfiiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li256ELi8EEvPKfS2_PT_S2_PK6__halfiiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 48.993 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li256ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li256ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 249 registers, used 1 barriers, 25088 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 250.027 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li256ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li256ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 253 registers, used 1 barriers, 25088 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 234.349 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li256ELi4EEvPKfS2_PT_S2_PK6__halfiiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li256ELi4EEvPKfS2_PT_S2_PK6__halfiiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.682 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li256ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li256ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 249 registers, used 1 barriers, 25088 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 244.201 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li256ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li256ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 253 registers, used 1 barriers, 25088 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 227.456 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li256ELi2EEvPKfS2_PT_S2_PK6__halfiiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li256ELi2EEvPKfS2_PT_S2_PK6__halfiiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.347 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li256ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li256ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 249 registers, used 1 barriers, 25088 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 247.272 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li256ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li256ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 253 registers, used 1 barriers, 25088 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 229.738 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li256ELi1EEvPKfS2_PT_S2_PK6__halfiiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li256ELi1EEvPKfS2_PT_S2_PK6__halfiiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.306 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li256ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li256ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 252 registers, used 1 barriers, 25088 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 246.944 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li256ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li256ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 254 registers, used 1 barriers, 25088 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 264.908 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li128ELi8EEvPKfS2_PT_S2_PK6__halfiiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li128ELi8EEvPKfS2_PT_S2_PK6__halfiiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.494 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li128ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li128ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    8 bytes stack frame, 4 bytes spill stores, 4 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 8 bytes cumulative stack size, 15872 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 136.813 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li128ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li128ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 15872 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 117.171 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li128ELi4EEvPKfS2_PT_S2_PK6__halfiiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li128ELi4EEvPKfS2_PT_S2_PK6__halfiiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.718 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li128ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li128ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 15872 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 122.878 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li128ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li128ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    8 bytes stack frame, 8 bytes spill stores, 8 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 8 bytes cumulative stack size, 15872 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 129.920 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li128ELi2EEvPKfS2_PT_S2_PK6__halfiiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li128ELi2EEvPKfS2_PT_S2_PK6__halfiiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.168 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li128ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li128ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 15872 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 123.165 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li128ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li128ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    8 bytes stack frame, 8 bytes spill stores, 8 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 8 bytes cumulative stack size, 15872 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 131.091 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li128ELi1EEvPKfS2_PT_S2_PK6__halfiiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li128ELi1EEvPKfS2_PT_S2_PK6__halfiiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.922 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li128ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li128ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 15872 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 121.822 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li128ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li128ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    8 bytes stack frame, 8 bytes spill stores, 12 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 8 bytes cumulative stack size, 15872 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 130.023 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li64ELi8EEvPKfS2_PT_S2_PK6__halfiiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li64ELi8EEvPKfS2_PT_S2_PK6__halfiiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.231 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li64ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li64ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 107 registers, used 1 barriers, 11264 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 83.608 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li64ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li64ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 99 registers, used 1 barriers, 11264 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 77.003 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li64ELi4EEvPKfS2_PT_S2_PK6__halfiiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li64ELi4EEvPKfS2_PT_S2_PK6__halfiiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.389 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li64ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li64ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 105 registers, used 1 barriers, 11264 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 81.022 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li64ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li64ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 99 registers, used 1 barriers, 11264 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 75.213 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li64ELi2EEvPKfS2_PT_S2_PK6__halfiiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li64ELi2EEvPKfS2_PT_S2_PK6__halfiiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.382 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li64ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li64ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 105 registers, used 1 barriers, 11264 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 80.455 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li64ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li64ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 99 registers, used 1 barriers, 11264 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 76.145 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li64ELi1EEvPKfS2_PT_S2_PK6__halfiiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li64ELi1EEvPKfS2_PT_S2_PK6__halfiiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.031 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li64ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li64ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 106 registers, used 1 barriers, 11264 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 79.146 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li64ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI13__nv_bfloat16Li64ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 99 registers, used 1 barriers, 11264 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 74.666 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI6__halfLi512ELi4EEvPKfS2_PT_S2_PKS0_iiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI6__halfLi512ELi4EEvPKfS2_PT_S2_PKS0_iiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 55.271 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI6__halfLi512ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI6__halfLi512ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    288 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 188 registers, used 1 barriers, 288 bytes cumulative stack size, 8224 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 89.288 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi512ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi512ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    288 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 186 registers, used 1 barriers, 288 bytes cumulative stack size, 8224 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 111.964 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI6__halfLi512ELi2EEvPKfS2_PT_S2_PKS0_iiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI6__halfLi512ELi2EEvPKfS2_PT_S2_PKS0_iiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 55.126 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI6__halfLi512ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI6__halfLi512ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    144 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 115 registers, used 1 barriers, 144 bytes cumulative stack size, 8224 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 59.002 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi512ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi512ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    144 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 113 registers, used 1 barriers, 144 bytes cumulative stack size, 8224 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 68.233 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI6__halfLi512ELi1EEvPKfS2_PT_S2_PKS0_iiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI6__halfLi512ELi1EEvPKfS2_PT_S2_PKS0_iiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 54.024 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI6__halfLi512ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI6__halfLi512ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 72 registers, used 1 barriers, 8224 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 41.980 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi512ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi512ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 75 registers, used 1 barriers, 8224 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 45.022 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI6__halfLi256ELi8EEvPKfS2_PT_S2_PKS0_iiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI6__halfLi256ELi8EEvPKfS2_PT_S2_PKS0_iiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.188 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI6__halfLi256ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI6__halfLi256ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 249 registers, used 1 barriers, 25088 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 235.237 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi256ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi256ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 253 registers, used 1 barriers, 25088 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 221.761 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI6__halfLi256ELi4EEvPKfS2_PT_S2_PKS0_iiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI6__halfLi256ELi4EEvPKfS2_PT_S2_PKS0_iiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.666 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI6__halfLi256ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI6__halfLi256ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 249 registers, used 1 barriers, 25088 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 233.387 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi256ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi256ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 253 registers, used 1 barriers, 25088 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 214.925 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI6__halfLi256ELi2EEvPKfS2_PT_S2_PKS0_iiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI6__halfLi256ELi2EEvPKfS2_PT_S2_PKS0_iiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.487 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI6__halfLi256ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI6__halfLi256ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 249 registers, used 1 barriers, 25088 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 230.351 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi256ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi256ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 253 registers, used 1 barriers, 25088 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 213.166 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI6__halfLi256ELi1EEvPKfS2_PT_S2_PKS0_iiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI6__halfLi256ELi1EEvPKfS2_PT_S2_PKS0_iiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.065 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI6__halfLi256ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI6__halfLi256ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 252 registers, used 1 barriers, 25088 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 228.461 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi256ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi256ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 254 registers, used 1 barriers, 25088 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 250.663 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI6__halfLi128ELi8EEvPKfS2_PT_S2_PKS0_iiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI6__halfLi128ELi8EEvPKfS2_PT_S2_PKS0_iiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.517 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI6__halfLi128ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI6__halfLi128ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    8 bytes stack frame, 4 bytes spill stores, 4 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 8 bytes cumulative stack size, 15872 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 134.439 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi128ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi128ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 15872 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 111.091 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI6__halfLi128ELi4EEvPKfS2_PT_S2_PKS0_iiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI6__halfLi128ELi4EEvPKfS2_PT_S2_PKS0_iiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.284 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI6__halfLi128ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI6__halfLi128ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 15872 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 117.184 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi128ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi128ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    8 bytes stack frame, 8 bytes spill stores, 8 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 8 bytes cumulative stack size, 15872 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 124.325 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI6__halfLi128ELi2EEvPKfS2_PT_S2_PKS0_iiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI6__halfLi128ELi2EEvPKfS2_PT_S2_PKS0_iiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.299 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI6__halfLi128ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI6__halfLi128ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 15872 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 116.888 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi128ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi128ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    8 bytes stack frame, 8 bytes spill stores, 8 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 8 bytes cumulative stack size, 15872 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 124.719 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI6__halfLi128ELi1EEvPKfS2_PT_S2_PKS0_iiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI6__halfLi128ELi1EEvPKfS2_PT_S2_PKS0_iiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.190 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI6__halfLi128ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI6__halfLi128ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 15872 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 114.839 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi128ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi128ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    8 bytes stack frame, 8 bytes spill stores, 12 bytes spill loads
+ptxas info    : Used 128 registers, used 1 barriers, 8 bytes cumulative stack size, 15872 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 122.952 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI6__halfLi64ELi8EEvPKfS2_PT_S2_PKS0_iiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI6__halfLi64ELi8EEvPKfS2_PT_S2_PKS0_iiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.434 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI6__halfLi64ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI6__halfLi64ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 107 registers, used 1 barriers, 11264 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 80.877 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi64ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi64ELi8EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 99 registers, used 1 barriers, 11264 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 75.605 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI6__halfLi64ELi4EEvPKfS2_PT_S2_PKS0_iiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI6__halfLi64ELi4EEvPKfS2_PT_S2_PKS0_iiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.523 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI6__halfLi64ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI6__halfLi64ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 105 registers, used 1 barriers, 11264 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 78.829 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi64ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi64ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 99 registers, used 1 barriers, 11264 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 73.955 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI6__halfLi64ELi2EEvPKfS2_PT_S2_PKS0_iiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI6__halfLi64ELi2EEvPKfS2_PT_S2_PKS0_iiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.672 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI6__halfLi64ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI6__halfLi64ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 105 registers, used 1 barriers, 11264 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 79.744 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi64ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi64ELi2EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 99 registers, used 1 barriers, 11264 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 74.604 ms
+ptxas info    : Compiling entry function '_Z25nvfp4_attn_combine_kernelI6__halfLi64ELi1EEvPKfS2_PT_S2_PKS0_iiiiii' for 'sm_89'
+ptxas info    : Function properties for _Z25nvfp4_attn_combine_kernelI6__halfLi64ELi1EEvPKfS2_PT_S2_PKS0_iiiiii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 1 barriers, 1032 bytes smem, 416 bytes cmem[0]
+ptxas info    : Compile time = 49.208 ms
+ptxas info    : Compiling entry function '_Z29nvfp4_qsa_sparse_split_kernelI6__halfLi64ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi' for 'sm_89'
+ptxas info    : Function properties for _Z29nvfp4_qsa_sparse_split_kernelI6__halfLi64ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 106 registers, used 1 barriers, 11264 bytes smem, 468 bytes cmem[0]
+ptxas info    : Compile time = 77.839 ms
+ptxas info    : Compiling entry function '_Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi64ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif' for 'sm_89'
+ptxas info    : Function properties for _Z35nvfp4_paged_attn_dense_split_kernelI6__halfLi64ELi1EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifiiif
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 99 registers, used 1 barriers, 11264 bytes smem, 480 bytes cmem[0]
+ptxas info    : Compile time = 72.941 ms

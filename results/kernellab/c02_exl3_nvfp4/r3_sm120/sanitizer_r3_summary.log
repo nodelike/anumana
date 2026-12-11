@@ -1,0 +1,25 @@
+=== Campaign 02: 4-Tool compute-sanitizer Gate ===
+Verify script: /tmp/c02_exl3_nvfp4/verify_sanitizer_and_parity.py
+Log directory: /tmp/r3_sm120/sanitizer_r3
+
+--- Running compute-sanitizer --tool memcheck ---
+[PASS] compute-sanitizer --tool memcheck
+PASS: All numerical parity and CUDA Graph invariance checks passed.
+========= ERROR SUMMARY: 0 errors
+
+--- Running compute-sanitizer --tool racecheck ---
+[PASS] compute-sanitizer --tool racecheck
+PASS: All numerical parity and CUDA Graph invariance checks passed.
+========= RACECHECK SUMMARY: 0 hazards displayed (0 errors, 0 warnings)
+
+--- Running compute-sanitizer --tool initcheck ---
+[PASS] compute-sanitizer --tool initcheck
+PASS: All numerical parity and CUDA Graph invariance checks passed.
+========= ERROR SUMMARY: 0 errors
+
+--- Running compute-sanitizer --tool synccheck ---
+[PASS] compute-sanitizer --tool synccheck
+PASS: All numerical parity and CUDA Graph invariance checks passed.
+========= ERROR SUMMARY: 0 errors
+
+=== ALL 4 COMPUTE-SANITIZER TOOLS PASSED WITH 0 ERRORS ===

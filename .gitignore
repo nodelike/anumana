@@ -5,5 +5,9 @@ __pycache__/
 .env
 .env.*
 *.log
+!results/kernellab/c02_exl3_nvfp4/r3_sm120/ptxas_r3_multiarch.log
+!results/kernellab/c02_exl3_nvfp4/r3_sm120/sanitizer_r3_summary.log
+!results/kernellab/c02_exl3_nvfp4/r3_sm89_l4/ptxas_sm89.log
+!results/kernellab/c02_exl3_nvfp4/r3_sm89_l4/sanitizer_sm89_summary.log
 *.tmp
 results/quantcliff/
