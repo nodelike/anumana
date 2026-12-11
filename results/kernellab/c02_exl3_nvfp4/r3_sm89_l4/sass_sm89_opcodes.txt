@@ -1,0 +1,21 @@
+arch=sm_89 (cuobjdump --dump-sass nvfp4_attn_sm120.o)
+total_sass_instructions=130468
+PRMT: 7754
+LDL: 64
+STL: 230
+LDGSTS: 320
+HMMA: 896
+MUFU.EX2: 1550
+SHFL.BFLY: 1142
+HFMA2: 0
+HMUL2: 3584
+F2FP: 1512
+I2FP: 0
+LOP3: 19120
+--- exact PRMT/LDL/STL variants ---
+  LDL: 22
+  LDL.128: 32
+  LDL.LU: 10
+  PRMT: 7754
+  STL: 14
+  STL.128: 216
