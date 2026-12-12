@@ -480,6 +480,67 @@ class TestEngineParsersAndActionTags(unittest.TestCase):
         for leak in leaks:
             self.assertEqual(leak["tags"], ["PRE-RELEASE-LEAK"])
 
+    def test_hyperflare_recipes_pr_leak_filtering_and_watched_org(self) -> None:
+        self.assertIn("local-inference-lab", radar.WATCHED_ORGS)
+        self.assertIn("local-inference-lab", radar.WATCHED_ORGS_LOWER)
+        raw_prs = [
+            {
+                "number": 235,
+                "title": "feat(glm53_full): add GLM 5.3 744B TP8 recipe, shared components, references, and SM120 qualification",
+                "repository_url": "https://api.github.com/repos/local-inference-lab/hyperflare-recipes",
+                "state": "open",
+                "created_at": "2026-12-07T20:20:22Z",
+                "html_url": "https://github.com/local-inference-lab/hyperflare-recipes/pull/235",
+            },
+            {
+                "number": 24,
+                "title": "feat(ernie55): add ERNIE-5.5-Flash-Preview recipe (hybrid HCA/DSA, CSF MXFP4 SiTU MoE, MultiMax, DSpark)",
+                "repository_url": "https://api.github.com/repos/local-inference-lab/hyperflare-recipes",
+                "state": "open",
+                "created_at": "2026-12-08T20:23:14Z",
+                "html_url": "https://github.com/local-inference-lab/hyperflare-recipes/pull/24",
+            },
+            # Diffusion and maintenance PRs in hyperflare-recipes must be rejected:
+            {
+                "number": 329,
+                "title": "feat(recipes): add FLUX.1-schnell native Flare v0.7.4 diffusion recipe",
+                "repository_url": "https://api.github.com/repos/local-inference-lab/hyperflare-recipes",
+                "state": "open",
+                "created_at": "2026-12-12T00:31:13Z",
+                "html_url": "https://github.com/local-inference-lab/hyperflare-recipes/pull/329",
+            },
+            {
+                "number": 320,
+                "title": "chore(recipes): enforce strict CoreStorage.transient() scopes across nine paged-attention recipes",
+                "repository_url": "https://api.github.com/repos/local-inference-lab/hyperflare-recipes",
+                "state": "open",
+                "created_at": "2026-12-11T20:02:38Z",
+                "html_url": "https://github.com/local-inference-lab/hyperflare-recipes/pull/320",
+            },
+            {
+                "number": 317,
+                "title": "fix(recipes): tighten 9 paged-attention session.tune() scopes to strict CoreStorage.transient()",
+                "repository_url": "https://api.github.com/repos/local-inference-lab/hyperflare-recipes",
+                "state": "open",
+                "created_at": "2026-12-11T19:19:14Z",
+                "html_url": "https://github.com/local-inference-lab/hyperflare-recipes/pull/317",
+            },
+        ]
+        leaks = radar.filter_upstream_leak_prs(
+            raw_prs,
+            live_hf_ids=set(),
+            live_model_types=set(),
+        )
+        self.assertEqual(
+            [x["item_id"] for x in leaks],
+            [
+                "local-inference-lab/hyperflare-recipes#24",
+                "local-inference-lab/hyperflare-recipes#235",
+            ],
+        )
+        self.assertEqual(leaks[0]["inferred_model"], "ERNIE-5.5-Flash-Preview")
+        self.assertEqual(leaks[1]["inferred_model"], "GLM 5.3 744B")
+
     def test_openrouter_recent_open_weight_dedups_variants(self) -> None:
         now_ts = int(FIXED_NOW.timestamp())
         old_ts = int((FIXED_NOW - dt.timedelta(days=45)).timestamp())

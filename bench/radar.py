@@ -4,7 +4,7 @@
 Monitors Hugging Face (text-generation + image-text-to-text + watched frontier orgs
 + DFlash/DSpark drafter indexes), OpenRouter, direct exllamav3 architecture registry,
 mlx-lm/omlx model support, upstream engine PR leaks (transformers, llama.cpp, mlx-lm,
-vllm, sglang), and optional ModelScope / Artificial Analysis v2 feeds.
+vllm, sglang, hyperflare-recipes), and optional ModelScope / Artificial Analysis v2 feeds.
 """
 
 from __future__ import annotations
@@ -64,6 +64,7 @@ WATCHED_ORGS = (
     "MiniMaxAI",
     "mistralai",
     "nvidia",
+    "local-inference-lab",
     "google",
     "black-forest-labs",
     "stepfun-ai",
@@ -184,7 +185,8 @@ UPSTREAM_PR_TITLE_ALLOW_RE = re.compile(
     r"\bday-?0\b|"
     r"^model\s*:\s*(?:add|support|implement|new)\b|"
     r"\[model\]\s*(?:add|support|new|implement)\b|"
-    r"\badd\s+[a-z0-9._/\- ]+\s+(?:model|inference)\s+support\b)",
+    r"\badd\s+[a-z0-9._/\- ]+\s+(?:model|inference)\s+support\b|"
+    r"\badd\s+[a-z0-9._/\- ]+\s+recipe\b)",
     re.IGNORECASE,
 )
 
@@ -207,7 +209,8 @@ PR_ARCH_EXTRACT_RE = re.compile(
     r"add\s+(?:native\s+|initial\s+)?support\s+for|"
     r"new\s+model|day-?0(?:\s+support)?(?:\s+for)?|"
     r"(?:model|convert)\s*:\s*(?:add|support|implement|new)|"
-    r"\[model\]\s*(?:add|support|implement|new))\s*[:\-]?\s*([A-Za-z0-9][A-Za-z0-9._/\- ]{1,48})",
+    r"\[model\]\s*(?:add|support|implement|new))\s*[:\-]?\s*([A-Za-z0-9][A-Za-z0-9._/\- ]{1,48})|"
+    r"\badd\s+([A-Za-z0-9][A-Za-z0-9._/\- ]{1,48}?)\s+recipe\b",
     re.IGNORECASE,
 )
 
@@ -217,7 +220,7 @@ PR_STOP_WORDS = frozenset({
     "with", "via", "into", "from", "to", "in", "on", "of", "a", "an",
     "add", "adding", "implement", "day", "vllm", "sglang", "transformers",
     "llama", "cpp", "mlx", "lm", "moe", "vlm", "llm", "text", "vision",
-    "multimodal", "causal",
+    "multimodal", "causal", "recipe", "recipes",
 })
 
 LOW_VEL_ATOM_REPOS = (
@@ -757,7 +760,7 @@ def match_aa_model(repo_id: str, aa_models: list[dict[str, Any]]) -> dict[str, A
 
 def infer_pr_arch_name(title: str) -> str:
     m = PR_ARCH_EXTRACT_RE.search(title)
-    raw = m.group(1) if m else title
+    raw = (m.group(1) or m.group(2)) if m else title
     cleaned = re.sub(r"[\[\]\(\)`'\"]+", " ", raw)
     parts = [p for p in re.split(r"[\s,/]+", cleaned) if p]
     kept: list[str] = []
@@ -1121,8 +1124,13 @@ def collect_live_signals(
                 "repo:vllm-project/vllm repo:sgl-project/sglang "
                 f'is:pr created:>={since_date} in:title ("[Model]" OR "Day-0" OR "Add new model" OR "Add model support")'
             )
+            q_recipes = (
+                "repo:local-inference-lab/hyperflare-recipes "
+                f'is:pr created:>={since_date} in:title ("recipe" OR "Add new model" OR "Add model")'
+            )
             futs[pool.submit(search_github_prs, q_primary, token=gh_token, per_page=30, timeout=timeout)] = "gh_leaks_primary"
             futs[pool.submit(search_github_prs, q_fast, token=gh_token, per_page=25, timeout=timeout)] = "gh_leaks_fast"
+            futs[pool.submit(search_github_prs, q_recipes, token=gh_token, per_page=25, timeout=timeout)] = "gh_leaks_recipes"
         elif not no_github:
             warnings.append("github_search_skipped:no_token")
             for repo, br in LOW_VEL_ATOM_REPOS:
