@@ -53,6 +53,102 @@ HF_EXPAND_FIELDS = (
     "gated",
 )
 
+HF_FLEET_EXPAND_FIELDS = (
+    *HF_EXPAND_FIELDS,
+    "gguf",
+    "siblings",
+)
+
+TRACK_CHOICES = ("frontier", "fleet-compact")
+
+FLEET_COMPACT_ORGS = (
+    "prism-ml",
+    "mlx-community",
+    "Qwen",
+    "google",
+    "zai-org",
+    "mistralai",
+    "deepseek-ai",
+    "unsloth",
+)
+FLEET_COMPACT_ORGS_LOWER = frozenset(org.lower() for org in FLEET_COMPACT_ORGS)
+
+FLEET_ENGINE_REPOS = (
+    "jundot/omlx",
+    "ggml-org/llama.cpp",
+    "PrismML-Eng/llama.cpp",
+    "ml-explore/mlx-lm",
+)
+
+FLEET_TIER_CEILINGS_GB: tuple[tuple[str, float], ...] = (
+    ("cpu-router", 1.5),
+    ("fast-triage", 4.0),
+    ("code-heavy", 20.0),
+)
+FLEET_MAX_SIZE_GB = 20.0
+
+FLEET_NON_LLM_RE = re.compile(
+    r"(?<![a-z0-9])("
+    r"tts|asr|ocr|svg|whisper|paddleocr|docling|embed|embedding|rerank|reranker|"
+    r"medgemma|cellgemma|robotics|alpamayo|reward|guard|flux|diffusion|dit|clip|"
+    r"sdxl|stable-diffusion|lora|qlora|adapter|mergekit|abliterat|uncensor|"
+    r"vision-encoder|audio|speech|transcrib|dflash2?|dspark|draft"
+    r")(?![a-z0-9])",
+    re.IGNORECASE,
+)
+
+FLEET_NON_LLM_PIPELINES = frozenset({
+    "automatic-speech-recognition",
+    "text-to-speech",
+    "text-to-audio",
+    "text-to-image",
+    "image-to-image",
+    "feature-extraction",
+    "sentence-similarity",
+    "image-classification",
+    "object-detection",
+    "zero-shot-classification",
+})
+
+FLEET_QUANT_PATTERNS: tuple[tuple[re.Pattern[str], str, float], ...] = (
+    (re.compile(r"(?<![a-z0-9])(oq[2-8][a-z]*)(?![a-z0-9])", re.IGNORECASE), "dynamic", 3.5),
+    (re.compile(r"(?<![a-z0-9])ptq1_0(?![a-z0-9])", re.IGNORECASE), "PTQ1_0", 1.75),
+    (re.compile(r"(?<![a-z0-9])tq1_0(?![a-z0-9])", re.IGNORECASE), "TQ1_0", 1.75),
+    (re.compile(r"(?<![a-z0-9])q1_0(?![a-z0-9])", re.IGNORECASE), "Q1_0", 1.4),
+    (re.compile(r"(?<![a-z0-9])pq2_0(?![a-z0-9])", re.IGNORECASE), "PQ2_0", 2.2),
+    (re.compile(r"(?<![a-z0-9])tq2_0(?![a-z0-9])", re.IGNORECASE), "TQ2_0", 2.2),
+    (re.compile(r"(?<![a-z0-9])q2_0(?![a-z0-9])", re.IGNORECASE), "Q2_0", 2.3),
+    (re.compile(r"(?<![a-z0-9])mlx[-_]?2bit(?![a-z0-9])", re.IGNORECASE), "mlx-2bit", 2.5),
+    (re.compile(r"(?<![a-z0-9])mlx[-_]?3bit(?![a-z0-9])", re.IGNORECASE), "mlx-3bit", 3.5),
+    (re.compile(r"(?<![a-z0-9])mlx[-_]?4bit(?![a-z0-9])", re.IGNORECASE), "mlx-4bit", 4.5),
+    (re.compile(r"(?<![a-z0-9])mlx[-_]?5bit(?![a-z0-9])", re.IGNORECASE), "mlx-5bit", 5.5),
+    (re.compile(r"(?<![a-z0-9])mlx[-_]?6bit(?![a-z0-9])", re.IGNORECASE), "mlx-6bit", 6.5),
+    (re.compile(r"(?<![a-z0-9])mlx[-_]?8bit(?![a-z0-9])", re.IGNORECASE), "mlx-8bit", 8.5),
+    (re.compile(r"(?<![a-z0-9])iq1(?:_[a-z0-9]+)?(?![a-z0-9])", re.IGNORECASE), "gguf-iq1", 1.8),
+    (re.compile(r"(?<![a-z0-9])iq2(?:_[a-z0-9]+)?(?![a-z0-9])", re.IGNORECASE), "gguf-iq2", 2.5),
+    (re.compile(r"(?<![a-z0-9])iq3(?:_[a-z0-9]+)?(?![a-z0-9])", re.IGNORECASE), "gguf-iq3", 3.4),
+    (re.compile(r"(?<![a-z0-9])iq4(?:_[a-z0-9]+)?(?![a-z0-9])", re.IGNORECASE), "gguf-iq4", 4.3),
+    (re.compile(r"(?<![a-z0-9])q2_k(?:_[a-z0-9]+)?(?![a-z0-9])", re.IGNORECASE), "gguf-q2_k", 2.7),
+    (re.compile(r"(?<![a-z0-9])q3_k(?:_[a-z0-9]+)?(?![a-z0-9])", re.IGNORECASE), "gguf-q3_k", 3.6),
+    (re.compile(r"(?<![a-z0-9])q4_k(?:_[a-z0-9]+)?(?![a-z0-9])", re.IGNORECASE), "gguf-q4_k", 4.6),
+    (re.compile(r"(?<![a-z0-9])q5_k(?:_[a-z0-9]+)?(?![a-z0-9])", re.IGNORECASE), "gguf-q5_k", 5.6),
+    (re.compile(r"(?<![a-z0-9])q6_k(?![a-z0-9])", re.IGNORECASE), "gguf-q6_k", 6.6),
+    (re.compile(r"(?<![a-z0-9])q8_0(?![a-z0-9])", re.IGNORECASE), "gguf-q8_0", 8.5),
+    (re.compile(r"(?<![a-z0-9])nvfp4(?![a-z0-9])", re.IGNORECASE), "nvfp4", 4.5),
+    (re.compile(r"(?<![a-z0-9])mxfp4(?![a-z0-9])", re.IGNORECASE), "mxfp4", 4.5),
+    (re.compile(r"(?<![a-z0-9])fp8(?![a-z0-9])", re.IGNORECASE), "fp8", 8.2),
+    (re.compile(r"(?<![a-z0-9])fp4(?![a-z0-9])", re.IGNORECASE), "fp4", 4.5),
+    (re.compile(r"(?<![a-z0-9])int4(?![a-z0-9])", re.IGNORECASE), "int4", 4.5),
+    (re.compile(r"(?<![a-z0-9])int8(?![a-z0-9])", re.IGNORECASE), "int8", 8.2),
+    (re.compile(r"(?<![a-z0-9])awq(?![a-z0-9])", re.IGNORECASE), "awq", 4.5),
+    (re.compile(r"(?<![a-z0-9])gptq(?![a-z0-9])", re.IGNORECASE), "gptq", 4.5),
+    (re.compile(r"(?<![a-z0-9])([2-8])bit(?![a-z0-9])", re.IGNORECASE), "dynamic_bit", 4.5),
+    (re.compile(r"(?<![a-z0-9])ternary(?![a-z0-9])", re.IGNORECASE), "ternary", 2.1),
+)
+
+FLEET_MTP_TOKEN_RE = re.compile(r"(?<![a-z0-9])mtp(?![a-z0-9])", re.IGNORECASE)
+FLEET_PARAM_NAME_RE = re.compile(r"(?<![a-z0-9])(\d+(?:\.\d+)?)\s*b(?![a-z0-9])", re.IGNORECASE)
+
 WATCHED_ORGS = (
     "Qwen",
     "deepseek-ai",
@@ -340,9 +436,13 @@ def http_get_text(
     return raw.decode("utf-8", errors="replace")
 
 
-def build_hf_models_url(params: dict[str, str | int]) -> str:
+def build_hf_models_url(
+    params: dict[str, str | int],
+    *,
+    expand_fields: tuple[str, ...] = HF_EXPAND_FIELDS,
+) -> str:
     pairs: list[tuple[str, str]] = [(k, str(v)) for k, v in params.items()]
-    for field in HF_EXPAND_FIELDS:
+    for field in expand_fields:
         pairs.append(("expand[]", field))
     return f"{HF_API_BASE}?{urllib.parse.urlencode(pairs)}"
 
@@ -1477,6 +1577,451 @@ def apply_state_dedup(
     return new_alerts, new_state
 
 
+def detect_quant_family(
+    repo_id: str,
+    tags: list[str] | None = None,
+    siblings: list[dict[str, Any]] | None = None,
+) -> tuple[str, float]:
+    """Detect quantization family and approximate bits-per-weight for compact fleet candidates."""
+    _, repo_name = repo_id.split("/", 1) if "/" in repo_id else ("", repo_id)
+    sib_names: list[str] = []
+    for s in siblings or []:
+        if isinstance(s, dict):
+            rfn = str(s.get("rfilename") or "")
+            if rfn.lower().endswith((".gguf", ".safetensors")) and "mmproj" not in rfn.lower():
+                sib_names.append(rfn)
+    tag_strs = [str(t) for t in (tags or []) if isinstance(t, str)]
+    haystacks = [repo_name, " ".join(sib_names), " ".join(tag_strs)]
+
+    for pat, label, bpw in FLEET_QUANT_PATTERNS:
+        if label == "ternary":
+            continue
+        for text in haystacks:
+            if not text:
+                continue
+            m = pat.search(text)
+            if not m:
+                continue
+            if label == "dynamic":
+                tok = m.group(1)
+                digits = re.search(r"([2-8])", tok)
+                est_bpw = (float(digits.group(1)) + 0.35) if digits else bpw
+                return tok, est_bpw
+            if label == "dynamic_bit":
+                bits = int(m.group(1))
+                prefix = "mlx-" if ("mlx" in repo_id.lower() or "mlx" in {t.lower() for t in tag_strs}) else ""
+                return f"{prefix}{bits}bit", float(bits) + 0.5
+            return label, bpw
+
+    for text in haystacks:
+        if text and re.search(r"(?<![a-z0-9])ternary(?![a-z0-9])", text, re.IGNORECASE):
+            return "ternary", 2.1
+
+    tags_low = {t.lower() for t in tag_strs}
+    if "gguf" in tags_low or repo_name.lower().endswith("-gguf") or any(n.lower().endswith(".gguf") for n in sib_names):
+        return "gguf", 4.5
+    if "mlx" in tags_low or repo_id.lower().startswith("mlx-community/"):
+        return "mlx-4bit", 4.5
+    return "bf16", 16.0
+
+
+def detect_mtp_indicator(
+    model: dict[str, Any],
+    full_config: dict[str, Any] | None = None,
+) -> bool:
+    """Detect whether a model includes a Multi-Token Prediction (MTP) draft head."""
+    for cfg in (full_config, model.get("config")):
+        if not isinstance(cfg, dict):
+            continue
+        for sub in (cfg, cfg.get("text_config")):
+            if not isinstance(sub, dict):
+                continue
+            for key in ("mtp_num_hidden_layers", "num_nextn_predict_layers"):
+                val = sub.get(key)
+                if isinstance(val, int) and not isinstance(val, bool) and val > 0:
+                    return True
+    repo_id = str(model.get("id") or "")
+    if FLEET_MTP_TOKEN_RE.search(repo_id):
+        return True
+    for s in model.get("siblings") or []:
+        if isinstance(s, dict):
+            rfn = str(s.get("rfilename") or "")
+            if FLEET_MTP_TOKEN_RE.search(rfn):
+                return True
+    for tag in model.get("tags") or []:
+        if isinstance(tag, str) and FLEET_MTP_TOKEN_RE.search(tag):
+            return True
+    return False
+
+
+def detect_architecture(
+    model: dict[str, Any],
+    full_config: dict[str, Any] | None = None,
+) -> str:
+    """Detect model architecture string from HF config, GGUF metadata, or repo name."""
+    mtype = extract_model_type(model, full_config)
+    if mtype:
+        return mtype
+    gguf_meta = model.get("gguf")
+    if isinstance(gguf_meta, dict):
+        arch = gguf_meta.get("architecture")
+        if isinstance(arch, str) and arch.strip():
+            return arch.strip()
+    archs = extract_architectures(model, full_config)
+    if archs:
+        return archs[0]
+    repo_low = str(model.get("id") or "").lower()
+    for token, arch_label in (
+        ("qwen4", "qwen4"),
+        ("qwen3.8", "qwen3_8"),
+        ("qwen3.5", "qwen3_5"),
+        ("qwen3", "qwen3"),
+        ("qwen2.5", "qwen2"),
+        ("bonsai", "qwen3_ternary"),
+        ("gemma-4", "gemma4"),
+        ("gemma4", "gemma4"),
+        ("gemma-3", "gemma3"),
+        ("glm-4", "glm4"),
+        ("devstral", "mistral"),
+        ("mistral", "mistral"),
+        ("deepseek", "deepseek"),
+        ("llama", "llama"),
+    ):
+        if token in repo_low:
+            return arch_label
+    return "unknown"
+
+
+def _extract_param_count_from_name(repo_id: str) -> int | None:
+    _, repo_name = repo_id.split("/", 1) if "/" in repo_id else ("", repo_id)
+    matches = [float(m.group(1)) for m in FLEET_PARAM_NAME_RE.finditer(repo_name)]
+    if not matches:
+        return None
+    # Prefer the largest parameter marker (e.g. 35B in Qwen4-35B-A3B).
+    return int(max(matches) * 1e9)
+
+
+def estimate_compact_size_gb(
+    model: dict[str, Any],
+    quant_family: str,
+    approx_bpw: float,
+) -> tuple[float | None, str]:
+    """Estimate single-variant weight footprint in decimal GB (1e9 bytes)."""
+    st = model.get("safetensors")
+    if isinstance(st, dict):
+        tfs = st.get("totalFileSize")
+        if isinstance(tfs, (int, float)) and not isinstance(tfs, bool) and tfs > 0:
+            return round(float(tfs) / 1e9, 2), "safetensors_bytes"
+
+    gguf_meta = model.get("gguf")
+    if isinstance(gguf_meta, dict):
+        gguf_bytes = gguf_meta.get("totalFileSize")
+        gguf_params = gguf_meta.get("total")
+        # Multi-file GGUF repos sometimes report an F16 sibling in totalFileSize while also shipping compact quants.
+        if (
+            isinstance(gguf_bytes, (int, float))
+            and not isinstance(gguf_bytes, bool)
+            and gguf_bytes > 0
+        ):
+            gb = float(gguf_bytes) / 1e9
+            if gb <= FLEET_MAX_SIZE_GB or approx_bpw >= 12.0:
+                return round(gb, 2), "gguf_bytes"
+            if isinstance(gguf_params, (int, float)) and gguf_params > 0 and approx_bpw < 12.0:
+                est_gb = (float(gguf_params) * (approx_bpw / 8.0)) / 1e9
+                return round(est_gb, 2), "gguf_params_bpw_estimate"
+            return round(gb, 2), "gguf_bytes"
+        if isinstance(gguf_params, (int, float)) and not isinstance(gguf_params, bool) and gguf_params > 0:
+            est_gb = (float(gguf_params) * (approx_bpw / 8.0)) / 1e9
+            return round(est_gb, 2), "gguf_params_bpw_estimate"
+
+    params = extract_safetensors_total(model)
+    if params and params > 0:
+        est_gb = (float(params) * (approx_bpw / 8.0)) / 1e9
+        return round(est_gb, 2), "params_bpw_estimate"
+
+    name_params = _extract_param_count_from_name(str(model.get("id") or ""))
+    if name_params and name_params > 0:
+        est_gb = (float(name_params) * (approx_bpw / 8.0)) / 1e9
+        return round(est_gb, 2), "name_bpw_estimate"
+
+    return None, "unknown"
+
+
+def classify_fleet_tier(size_gb: float | None) -> str | None:
+    """Classify estimated weight size (GB) into target fleet tier, or None if over 20 GB ceiling."""
+    if size_gb is None or size_gb <= 0:
+        return None
+    for tier_name, ceiling_gb in FLEET_TIER_CEILINGS_GB:
+        if size_gb <= ceiling_gb:
+            return tier_name
+    return None
+
+
+def filter_fleet_compact_candidates(
+    models: list[dict[str, Any]],
+    *,
+    now: dt.datetime,
+    days: int = 30,
+    limit: int | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Filter and enrich compact/quantized local coding candidates for the fleet-compact track."""
+    stats = {
+        "raw": len(models),
+        "age_excluded": 0,
+        "org_excluded": 0,
+        "domain_excluded": 0,
+        "gated_or_private": 0,
+        "size_exceeded_or_unknown": 0,
+        "surviving": 0,
+    }
+    cutoff = now - dt.timedelta(days=days)
+    queue: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+
+    for m in models:
+        if not isinstance(m, dict):
+            continue
+        repo_id = str(m.get("id") or m.get("modelId") or "").strip()
+        if not repo_id or "/" not in repo_id or repo_id in seen_ids:
+            continue
+        seen_ids.add(repo_id)
+
+        org, repo_name = repo_id.split("/", 1)
+        if org.lower() not in FLEET_COMPACT_ORGS_LOWER:
+            stats["org_excluded"] += 1
+            continue
+
+        if is_gated_model(m) or m.get("private") is True:
+            stats["gated_or_private"] += 1
+            continue
+
+        created_dt = parse_iso_utc(m.get("createdAt"))
+        modified_dt = parse_iso_utc(m.get("lastModified"))
+        fresh = (
+            (created_dt is not None and created_dt >= cutoff)
+            or (modified_dt is not None and modified_dt >= cutoff)
+        )
+        if not fresh:
+            stats["age_excluded"] += 1
+            continue
+
+        pipeline_tag = str(m.get("pipeline_tag") or "").lower()
+        if pipeline_tag in FLEET_NON_LLM_PIPELINES or FLEET_NON_LLM_RE.search(repo_name):
+            stats["domain_excluded"] += 1
+            continue
+
+        tags_raw = [t for t in (m.get("tags") or []) if isinstance(t, str)]
+        siblings = m.get("siblings") if isinstance(m.get("siblings"), list) else None
+        quant_family, approx_bpw = detect_quant_family(repo_id, tags_raw, siblings)
+        size_gb, size_source = estimate_compact_size_gb(m, quant_family, approx_bpw)
+        tier = classify_fleet_tier(size_gb)
+        if tier is None:
+            stats["size_exceeded_or_unknown"] += 1
+            continue
+
+        arch = detect_architecture(m)
+        has_mtp = detect_mtp_indicator(m)
+        params = extract_safetensors_total(m)
+        if params is None and isinstance(m.get("gguf"), dict):
+            gt = m["gguf"].get("total")
+            if isinstance(gt, (int, float)) and not isinstance(gt, bool) and gt > 0:
+                params = int(gt)
+        if params is None:
+            params = _extract_param_count_from_name(repo_id)
+
+        cand_tags = ["FLEET-COMPACT", f"TIER:{tier}"]
+        if has_mtp:
+            cand_tags.append("MTP")
+
+        queue.append({
+            "item_id": repo_id,
+            "kind": "fleet_candidate",
+            "url": f"https://huggingface.co/{repo_id}",
+            "org": org,
+            "pipeline_tag": str(m.get("pipeline_tag") or ""),
+            "created_at": str(m.get("createdAt") or ""),
+            "last_modified": str(m.get("lastModified") or ""),
+            "downloads": int(m.get("downloads") or 0),
+            "likes": int(m.get("likes") or 0),
+            "trending_score": float(m.get("trendingScore") or 0.0),
+            "params": params or 0,
+            "params_label": format_params(params),
+            "detected_architecture": arch,
+            "quant_family": quant_family,
+            "has_mtp": has_mtp,
+            "estimated_size_gb": size_gb,
+            "size_source": size_source,
+            "target_fleet_tier": tier,
+            "tags": cand_tags,
+        })
+
+    queue.sort(
+        key=lambda x: (
+            float(x.get("trending_score") or 0.0),
+            int(x.get("likes") or 0),
+            int(x.get("downloads") or 0),
+        ),
+        reverse=True,
+    )
+    if limit is not None and limit >= 0:
+        queue = queue[:limit]
+    stats["surviving"] = len(queue)
+    return queue, stats
+
+
+def fetch_github_engine_releases(
+    repos: tuple[str, ...] = FLEET_ENGINE_REPOS,
+    *,
+    token: str | None = None,
+    timeout: float = 8.0,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Poll GitHub Releases API (with tag fallback) for local inference engines."""
+    releases: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    hdrs = _github_headers(token)
+
+    def _fetch_one(repo: str) -> dict[str, Any] | None:
+        rel_url = f"{GITHUB_API_BASE}/repos/{repo}/releases?per_page=2"
+        data = http_get_json(rel_url, headers=hdrs, timeout=timeout)
+        if isinstance(data, list) and data:
+            top = data[0]
+            if isinstance(top, dict):
+                return {
+                    "repo": repo,
+                    "kind": "release",
+                    "tag_name": str(top.get("tag_name") or ""),
+                    "name": str(top.get("name") or top.get("tag_name") or ""),
+                    "published_at": str(top.get("published_at") or top.get("created_at") or ""),
+                    "prerelease": bool(top.get("prerelease")),
+                    "html_url": str(top.get("html_url") or f"https://github.com/{repo}/releases"),
+                }
+        # Fallback to latest git tag when repo has no formal GitHub Releases yet.
+        tag_url = f"{GITHUB_API_BASE}/repos/{repo}/tags?per_page=2"
+        tags_data = http_get_json(tag_url, headers=hdrs, timeout=timeout)
+        if isinstance(tags_data, list) and tags_data:
+            top_tag = tags_data[0]
+            if isinstance(top_tag, dict):
+                tname = str(top_tag.get("name") or "")
+                return {
+                    "repo": repo,
+                    "kind": "tag",
+                    "tag_name": tname,
+                    "name": tname,
+                    "published_at": "",
+                    "prerelease": False,
+                    "html_url": f"https://github.com/{repo}/releases/tag/{tname}" if tname else f"https://github.com/{repo}",
+                }
+        return None
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(repos))) as pool:
+        futs = {pool.submit(_fetch_one, repo): repo for repo in repos}
+        for fut in concurrent.futures.as_completed(futs):
+            repo = futs[fut]
+            try:
+                res = fut.result()
+                if res:
+                    releases.append(res)
+            except Exception as exc:
+                warnings.append(f"engine_release:{repo}:{type(exc).__name__}")
+
+    repo_order = {r: idx for idx, r in enumerate(repos)}
+    releases.sort(key=lambda r: repo_order.get(r["repo"], 999))
+    return releases, warnings
+
+
+def collect_fleet_compact_signals(
+    *,
+    days: int,
+    no_github: bool,
+    include_engines: bool,
+    limit: int | None,
+    timeout: float,
+) -> dict[str, Any]:
+    """Collect compact/quantized local coding model candidates and optional engine releases."""
+    t0 = time.monotonic()
+    now = utc_now()
+    gh_token = resolve_github_token(no_github=no_github)
+    hf_token = resolve_hf_token()
+    hf_headers = {"Authorization": f"Bearer {hf_token}"} if hf_token else None
+
+    warnings: list[str] = []
+    hf_by_id: dict[str, dict[str, Any]] = {}
+    engine_releases: list[dict[str, Any]] = []
+
+    def _hf_fleet_list(params: dict[str, str | int]) -> list[dict[str, Any]]:
+        url = build_hf_models_url(params, expand_fields=HF_FLEET_EXPAND_FIELDS)
+        data = http_get_json(url, headers=hf_headers, timeout=timeout)
+        return data if isinstance(data, list) else []
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
+        futs: dict[concurrent.futures.Future[Any], str] = {}
+        for org in FLEET_COMPACT_ORGS:
+            futs[pool.submit(
+                _hf_fleet_list,
+                {"author": org, "sort": "lastModified", "limit": 20},
+            )] = f"hf_fleet_mod:{org}"
+            futs[pool.submit(
+                _hf_fleet_list,
+                {"author": org, "sort": "trendingScore", "limit": 10},
+            )] = f"hf_fleet_trend:{org}"
+
+        if include_engines and not no_github:
+            futs[pool.submit(
+                fetch_github_engine_releases,
+                FLEET_ENGINE_REPOS,
+                token=gh_token,
+                timeout=timeout,
+            )] = "engine_releases"
+        elif include_engines and no_github:
+            warnings.append("engine_releases_skipped:no_github")
+
+        for fut in concurrent.futures.as_completed(futs):
+            label = futs[fut]
+            try:
+                res = fut.result()
+            except Exception as exc:
+                warnings.append(f"{label}:{type(exc).__name__}")
+                continue
+            if label == "engine_releases":
+                rels, rel_warns = res
+                engine_releases.extend(rels)
+                warnings.extend(rel_warns)
+            else:
+                for item in res or []:
+                    if isinstance(item, dict) and item.get("id"):
+                        rid = str(item["id"])
+                        prev = hf_by_id.get(rid)
+                        if prev is None or (item.get("siblings") and not prev.get("siblings")):
+                            hf_by_id[rid] = item
+
+    candidates, funnel_stats = filter_fleet_compact_candidates(
+        list(hf_by_id.values()),
+        now=now,
+        days=days,
+        limit=limit,
+    )
+
+    elapsed_s = round(time.monotonic() - t0, 2)
+    return {
+        "generated_utc": iso_utc(now),
+        "track": "fleet-compact",
+        "elapsed_s": elapsed_s,
+        "tier": 1 if gh_token else 0,
+        "days": days,
+        "tier_ceilings_gb": dict(FLEET_TIER_CEILINGS_GB),
+        "funnel": funnel_stats,
+        "counts": {
+            "hf_candidates": len(hf_by_id),
+            "fleet_candidates": len(candidates),
+            "engine_releases": len(engine_releases),
+        },
+        "warnings": warnings,
+        "candidates": candidates,
+        "engine_releases": engine_releases,
+        "alerts": candidates,
+    }
+
+
 def format_action_tags(alert: dict[str, Any]) -> str:
     tags = alert.get("new_tags") or alert.get("tags") or []
     parts = [f"[{t}]" for t in tags]
@@ -1489,6 +2034,43 @@ def format_action_tags(alert: dict[str, Any]) -> str:
 
 def render_markdown(report: dict[str, Any], alerts: list[dict[str, Any]]) -> str:
     lines: list[str] = []
+    if report.get("track") == "fleet-compact":
+        lines.append(
+            f"# Anumana Fleet-Compact ModelScout ({report['generated_utc']}, "
+            f"{report['elapsed_s']:.2f}s, lookback={report['days']}d)"
+        )
+        lines.append("")
+        if alerts:
+            lines.append("## Compact Fleet Candidate Queue")
+            lines.append("")
+            lines.append("| Model | Tier | Size (GB) | Quant | Arch | MTP | Trend | Likes |")
+            lines.append("|---|---|---:|---|---|---|---:|---:|")
+            for a in alerts:
+                lines.append(
+                    f"| `{a['item_id']}` | `{a.get('target_fleet_tier', '?')}` | "
+                    f"{a.get('estimated_size_gb', '?')} | `{a.get('quant_family', '?')}` | "
+                    f"`{a.get('detected_architecture', '?')}` | {'yes' if a.get('has_mtp') else 'no'} | "
+                    f"{int(round(a.get('trending_score') or 0))} | {int(a.get('likes') or 0)} |"
+                )
+            lines.append("")
+        else:
+            lines.append("No matching fleet-compact candidates.")
+            lines.append("")
+
+        eng_rels = report.get("engine_releases") or []
+        if eng_rels:
+            lines.append("## Local Engine Releases")
+            lines.append("")
+            for rel in eng_rels:
+                lines.append(
+                    f"- `{rel['repo']}`: `{rel['tag_name']}` ({rel.get('published_at') or rel.get('kind', '')}) "
+                    f"({rel.get('html_url', '')})"
+                )
+            lines.append("")
+        if report.get("warnings"):
+            lines.append(f"Warnings: {', '.join(report['warnings'])}")
+        return "\n".join(lines).rstrip()
+
     lines.append(
         f"# Benchnode Drop Radar ({report['generated_utc']}, Tier {report['tier']}, "
         f"{report['elapsed_s']:.2f}s, lookback={report['days']}d)"
@@ -1539,7 +2121,28 @@ def render_markdown(report: dict[str, Any], alerts: list[dict[str, Any]]) -> str
 
 
 def render_plain(report: dict[str, Any], alerts: list[dict[str, Any]]) -> str:
-    lines: list[str] = [
+    if report.get("track") == "fleet-compact":
+        lines = [
+            f"anumana fleet-compact radar | elapsed={report['elapsed_s']:.2f}s | "
+            f"days={report['days']} | raw={report['counts']['hf_candidates']} | candidates={len(alerts)}"
+        ]
+        for a in alerts:
+            mtp_str = " mtp=yes" if a.get("has_mtp") else ""
+            lines.append(
+                f"  - {a['item_id']} [{a.get('target_fleet_tier', '?')}] "
+                f"({a.get('estimated_size_gb', '?')}GB, quant={a.get('quant_family', '?')}, "
+                f"arch={a.get('detected_architecture', '?')}{mtp_str}, "
+                f"trend={int(round(a.get('trending_score') or 0))}, likes={int(a.get('likes') or 0)})"
+            )
+        for rel in report.get("engine_releases") or []:
+            lines.append(
+                f"  * engine {rel['repo']}: {rel['tag_name']} ({rel.get('published_at') or rel.get('kind', '')})"
+            )
+        if report.get("warnings"):
+            lines.append(f"warnings: {', '.join(report['warnings'])}")
+        return "\n".join(lines)
+
+    lines = [
         f"benchnode radar | tier={report['tier']} | elapsed={report['elapsed_s']:.2f}s | "
         f"days={report['days']} | candidates={report['counts']['hf_candidates']} | alerts={len(alerts)}"
     ]
@@ -1578,6 +2181,23 @@ def render_trigger_check(state: dict[str, Any]) -> str:
 def build_arg_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         description="Frontier local-AI model drop radar for benchnode (stdlib only)"
+    )
+    ap.add_argument(
+        "--track",
+        choices=TRACK_CHOICES,
+        default="frontier",
+        help="Discovery track: 'frontier' (default upstream base models) or 'fleet-compact' (local quantized fleet queue)",
+    )
+    ap.add_argument(
+        "--include-engines",
+        action="store_true",
+        help="Poll GitHub Releases API for local inference engines (fleet-compact track)",
+    )
+    ap.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Maximum number of candidates or alerts to emit",
     )
     ap.add_argument(
         "--dry-run",
@@ -1629,19 +2249,30 @@ def main(argv: list[str] | None = None) -> int:
     ap = build_arg_parser()
     args = ap.parse_args(argv)
 
-    days = args.days if args.days is not None else (30 if args.dry_run else 14)
+    days = args.days if args.days is not None else (30 if (args.dry_run or args.track == "fleet-compact") else 14)
     state_path = Path(args.state_file).expanduser()
     now = utc_now()
 
-    report = collect_live_signals(
-        days=days,
-        no_github=args.no_github,
-        no_modelscope=args.no_modelscope,
-        timeout=args.timeout,
-    )
+    if args.track == "fleet-compact":
+        report = collect_fleet_compact_signals(
+            days=days,
+            no_github=args.no_github,
+            include_engines=args.include_engines,
+            limit=args.limit,
+            timeout=args.timeout,
+        )
+    else:
+        report = collect_live_signals(
+            days=days,
+            no_github=args.no_github,
+            no_modelscope=args.no_modelscope,
+            timeout=args.timeout,
+        )
 
     state = load_state(state_path)
     all_alerts = report["alerts"]
+    if args.limit is not None and args.limit >= 0 and args.track != "fleet-compact":
+        all_alerts = all_alerts[: args.limit]
 
     use_dedup = args.only_new or args.trigger_check
     if use_dedup:
@@ -1670,6 +2301,8 @@ def main(argv: list[str] | None = None) -> int:
         out_payload = {k: v for k, v in report.items() if k != "openrouter_ids"}
         out_payload["alerts"] = emitted_alerts
         out_payload["alert_count"] = len(emitted_alerts)
+        if report.get("track") == "fleet-compact":
+            out_payload["candidates"] = emitted_alerts
         print(json.dumps(out_payload, indent=2))
     elif args.markdown:
         print(render_markdown(report, emitted_alerts))
