@@ -1,0 +1,186 @@
+{
+  "timestamp": "2026-12-11T17:45:47Z",
+  "model_dir": "synthetic_stack",
+  "records": [
+    {
+      "prompt_len": 16384,
+      "decode_steps": 20,
+      "num_layers": 10,
+      "qsa": false,
+      "mode": "nvfp4_pr738",
+      "status": "ok",
+      "decode_tok_s": 818.21,
+      "decode_ms_per_tok": 1.22,
+      "peak_vram_gib": 0.126
+    },
+    {
+      "prompt_len": 16384,
+      "decode_steps": 20,
+      "num_layers": 10,
+      "qsa": false,
+      "mode": "nvfp4_fused",
+      "status": "ok",
+      "decode_tok_s": 3236.35,
+      "decode_ms_per_tok": 0.31,
+      "peak_vram_gib": 0.092,
+      "parity_max_abs_vs_pr738": 0.0
+    },
+    {
+      "prompt_len": 16384,
+      "decode_steps": 20,
+      "num_layers": 10,
+      "qsa": false,
+      "mode": "quant_q4",
+      "status": "ok",
+      "decode_tok_s": 1758.93,
+      "decode_ms_per_tok": 0.57,
+      "peak_vram_gib": 0.096
+    },
+    {
+      "prompt_len": 16384,
+      "decode_steps": 20,
+      "num_layers": 10,
+      "qsa": false,
+      "mode": "fp16",
+      "status": "ok",
+      "decode_tok_s": 1427.78,
+      "decode_ms_per_tok": 0.7,
+      "peak_vram_gib": 0.324
+    },
+    {
+      "prompt_len": 65536,
+      "decode_steps": 20,
+      "num_layers": 10,
+      "qsa": false,
+      "mode": "nvfp4_pr738",
+      "status": "ok",
+      "decode_tok_s": 520.05,
+      "decode_ms_per_tok": 1.92,
+      "peak_vram_gib": 0.486
+    },
+    {
+      "prompt_len": 65536,
+      "decode_steps": 20,
+      "num_layers": 10,
+      "qsa": false,
+      "mode": "nvfp4_fused",
+      "status": "ok",
+      "decode_tok_s": 1700.68,
+      "decode_ms_per_tok": 0.59,
+      "peak_vram_gib": 0.36,
+      "parity_max_abs_vs_pr738": 0.0
+    },
+    {
+      "prompt_len": 65536,
+      "decode_steps": 20,
+      "num_layers": 10,
+      "qsa": false,
+      "mode": "quant_q4",
+      "status": "ok",
+      "decode_tok_s": 1101.44,
+      "decode_ms_per_tok": 0.91,
+      "peak_vram_gib": 0.364
+    },
+    {
+      "prompt_len": 65536,
+      "decode_steps": 20,
+      "num_layers": 10,
+      "qsa": false,
+      "mode": "fp16",
+      "status": "ok",
+      "decode_tok_s": 866.11,
+      "decode_ms_per_tok": 1.15,
+      "peak_vram_gib": 1.266
+    },
+    {
+      "prompt_len": 131072,
+      "decode_steps": 20,
+      "num_layers": 10,
+      "qsa": false,
+      "mode": "nvfp4_pr738",
+      "status": "ok",
+      "decode_tok_s": 233.17,
+      "decode_ms_per_tok": 4.29,
+      "peak_vram_gib": 0.966
+    },
+    {
+      "prompt_len": 131072,
+      "decode_steps": 20,
+      "num_layers": 10,
+      "qsa": false,
+      "mode": "nvfp4_fused",
+      "status": "ok",
+      "decode_tok_s": 1184.33,
+      "decode_ms_per_tok": 0.84,
+      "peak_vram_gib": 0.712,
+      "parity_max_abs_vs_pr738": 0.0
+    },
+    {
+      "prompt_len": 131072,
+      "decode_steps": 20,
+      "num_layers": 10,
+      "qsa": false,
+      "mode": "quant_q4",
+      "status": "ok",
+      "decode_tok_s": 660.23,
+      "decode_ms_per_tok": 1.51,
+      "peak_vram_gib": 0.715
+    },
+    {
+      "prompt_len": 131072,
+      "decode_steps": 20,
+      "num_layers": 10,
+      "qsa": false,
+      "mode": "fp16",
+      "status": "ok",
+      "decode_tok_s": 487.77,
+      "decode_ms_per_tok": 2.05,
+      "peak_vram_gib": 2.516
+    },
+    {
+      "prompt_len": 262144,
+      "decode_steps": 20,
+      "num_layers": 10,
+      "qsa": false,
+      "mode": "nvfp4_pr738",
+      "status": "ok",
+      "decode_tok_s": 114.76,
+      "decode_ms_per_tok": 8.71,
+      "peak_vram_gib": 1.919
+    },
+    {
+      "prompt_len": 262144,
+      "decode_steps": 20,
+      "num_layers": 10,
+      "qsa": false,
+      "mode": "nvfp4_fused",
+      "status": "ok",
+      "decode_tok_s": 727.37,
+      "decode_ms_per_tok": 1.37,
+      "peak_vram_gib": 1.415,
+      "parity_max_abs_vs_pr738": 0.0
+    },
+    {
+      "prompt_len": 262144,
+      "decode_steps": 20,
+      "num_layers": 10,
+      "qsa": false,
+      "mode": "quant_q4",
+      "status": "ok",
+      "decode_tok_s": 363.23,
+      "decode_ms_per_tok": 2.75,
+      "peak_vram_gib": 1.418
+    },
+    {
+      "prompt_len": 262144,
+      "decode_steps": 20,
+      "num_layers": 10,
+      "qsa": false,
+      "mode": "fp16",
+      "status": "ok",
+      "decode_tok_s": 263.73,
+      "decode_ms_per_tok": 3.79,
+      "peak_vram_gib": 5.016
+    }
+  ]
+}

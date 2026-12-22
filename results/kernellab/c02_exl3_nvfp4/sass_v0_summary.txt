@@ -1,0 +1,80 @@
+		Function : _Z25nvfp4_attn_combine_kernelI13__nv_bfloat16Li512ELi4EEvPKfS2_PT_S2_PK6__halfiiiiii
+        /*0100*/                   HFMA2 R8, -RZ, RZ, 0, 0 ;                              /* 0x00000000ff087431 */
+        /*05c0*/                   HFMA2 R7, -RZ, RZ, 0, 0 ;                              /* 0x00000000ff077431 */
+        /*0f30*/                   HFMA2 R2, -RZ, RZ, 0, 0 ;                              /* 0x00000000ff027431 */
+        /*0fe0*/                   HFMA2 R32, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff207431 */
+        /*13b0*/                   HFMA2 R33, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff217431 */
+        /*1770*/                   F2FP.BF16.F32.PACK_AB R2, RZ, R2 ;                     /* 0x00000002ff02723e */
+        /*1820*/                   HFMA2 R4, -RZ, RZ, 0, 0 ;                              /* 0x00000000ff047431 */
+        /*18d0*/                   HFMA2 R32, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff207431 */
+        /*1ca0*/                   HFMA2 R33, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff217431 */
+        /*2060*/                   F2FP.BF16.F32.PACK_AB R4, RZ, R4 ;                     /* 0x00000004ff04723e */
+        /*2140*/                   HFMA2 R7, -RZ, RZ, 0, 0 ;                              /* 0x00000000ff077431 */
+        /*2a30*/                   HFMA2 R28, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff1c7431 */
+        /*2b00*/                   HFMA2 R30, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff1e7431 */
+        /*2ef0*/                   HFMA2 R19, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff137431 */
+        /*3100*/                   HFMA2 R19, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff137431 */
+        /*3440*/                   F2FP.BF16.F32.PACK_AB R28, RZ, R28 ;                   /* 0x0000001cff1c723e */
+        /*3550*/                   HFMA2 R17, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff117431 */
+        /*3700*/                   HFMA2 R5, -RZ, RZ, 0, 0 ;                              /* 0x00000000ff057431 */
+        /*39c0*/                   HFMA2 R19, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff137431 */
+        /*39e0*/                   HFMA2 R23, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff177431 */
+        /*3be0*/                   HFMA2 R9, -RZ, RZ, 0, 0 ;                              /* 0x00000000ff097431 */
+        /*3c00*/                   HFMA2 R11, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff0b7431 */
+        /*3cb0*/                   HFMA2 R2, -RZ, RZ, 0, 0 ;                              /* 0x00000000ff027431 */
+        /*3f40*/                   HFMA2 R19, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff137431 */
+        /*3fc0*/                   F2FP.BF16.F32.PACK_AB R19, RZ, R19 ;                   /* 0x00000013ff13723e */
+        /*40b0*/                   F2FP.BF16.F32.PACK_AB R19, RZ, R19 ;                   /* 0x00000013ff13723e */
+        /*4130*/                   HFMA2 R19, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff137431 */
+        /*41a0*/                   F2FP.BF16.F32.PACK_AB R19, RZ, R19 ;                   /* 0x00000013ff13723e */
+        /*43a0*/                   HFMA2 R25, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff197431 */
+        /*43d0*/                   HFMA2 R21, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff157431 */
+        /*4430*/                   F2FP.BF16.F32.PACK_AB R21, RZ, R22 ;                   /* 0x00000016ff15723e */
+        /*4450*/                   F2FP.BF16.F32.PACK_AB R34, RZ, R23 ;                   /* 0x00000017ff22723e */
+        /*4470*/                   HFMA2 R25, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff197431 */
+        /*4520*/                   HFMA2 R21, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff157431 */
+        /*4540*/                   F2FP.BF16.F32.PACK_AB R19, RZ, R24 ;                   /* 0x00000018ff13723e */
+        /*4560*/                   F2FP.BF16.F32.PACK_AB R34, RZ, R25 ;                   /* 0x00000019ff22723e */
+        /*46d0*/                   HFMA2 R11, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff0b7431 */
+        /*46f0*/                   HFMA2 R9, -RZ, RZ, 0, 0 ;                              /* 0x00000000ff097431 */
+        /*4790*/                   HFMA2 R2, -RZ, RZ, 0, 0 ;                              /* 0x00000000ff027431 */
+        /*4af0*/                   F2FP.BF16.F32.PACK_AB R29, RZ, R25 ;                   /* 0x00000019ff1d723e */
+        /*4ca0*/                   F2FP.BF16.F32.PACK_AB R5, RZ, R24 ;                    /* 0x00000018ff05723e */
+        /*4ce0*/               @P1 F2FP.BF16.F32.PACK_AB R28, RZ, R25 ;                   /* 0x00000019ff1c123e */
+        /*4d90*/                   HFMA2 R19, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff137431 */
+        /*4e10*/                   HFMA2 R31, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff1f7431 */
+        /*5100*/                   F2FP.BF16.F32.PACK_AB R33, RZ, R33 ;                   /* 0x00000021ff21723e */
+        /*5120*/                   F2FP.BF16.F32.PACK_AB R5, RZ, R5 ;                     /* 0x00000005ff05723e */
+        /*5160*/                   F2FP.BF16.F32.PACK_AB R32, RZ, R32 ;                   /* 0x00000020ff20723e */
+        /*5180*/                   F2FP.BF16.F32.PACK_AB R34, RZ, R34 ;                   /* 0x00000022ff22723e */
+        /*5290*/                   HFMA2 R11, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff0b7431 */
+        /*52b0*/                   HFMA2 R9, -RZ, RZ, 0, 0 ;                              /* 0x00000000ff097431 */
+        /*5350*/                   HFMA2 R2, -RZ, RZ, 0, 0 ;                              /* 0x00000000ff027431 */
+        /*5680*/                   HFMA2 R23, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff177431 */
+        /*57a0*/                   F2FP.BF16.F32.PACK_AB R23, RZ, R23 ;                   /* 0x00000017ff17723e */
+        /*5920*/                   F2FP.BF16.F32.PACK_AB R23, RZ, R23 ;                   /* 0x00000017ff17723e */
+        /*5a00*/                   HFMA2 R23, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff177431 */
+        /*5a90*/                   F2FP.BF16.F32.PACK_AB R23, RZ, R23 ;                   /* 0x00000017ff17723e */
+        /*5b00*/                   HFMA2 R21, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff157431 */
+        /*5cd0*/                   HFMA2 R18, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff127431 */
+        /*5d90*/                   HFMA2 R23, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff177431 */
+        /*5dc0*/                   F2FP.BF16.F32.PACK_AB R22, RZ, R18 ;                   /* 0x00000012ff16723e */
+        /*5df0*/                   HFMA2 R29, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff1d7431 */
+        /*5f30*/                   F2FP.BF16.F32.PACK_AB R30, RZ, R30 ;                   /* 0x0000001eff1e723e */
+        /*6040*/                   F2FP.BF16.F32.PACK_AB R31, RZ, R31 ;                   /* 0x0000001fff1f723e */
+        /*6080*/                   F2FP.BF16.F32.PACK_AB R19, RZ, R19 ;                   /* 0x00000013ff13723e */
+		Function : _Z29nvfp4_qsa_sparse_split_kernelI13__nv_bfloat16Li512ELi4EEvPKT_PKhS5_S5_S5_PKiS7_PfS8_iiiiiiiiifi
+        /*01a0*/                   HFMA2 R6, -RZ, RZ, 0, 0 ;                              /* 0x00000000ff067431 */
+        /*0250*/                   HFMA2 R6, -RZ, RZ, 0, 0 ;                              /* 0x00000000ff067431 */
+        /*0fc0*/                   HFMA2 R3, -RZ, RZ, 0, 0 ;                              /* 0x00000000ff037431 */
+        /*1500*/                   HFMA2 R26, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff1a7431 */
+        /*1520*/                   HFMA2 R23, -RZ, RZ, 0, 0 ;                             /* 0x00000000ff177431 */
+        /*1830*/                   F2FP.F16.E4M3.UNPACK_B R0, R90 ;                       /* 0x0000005aff00723e */
+        /*1840*/                   F2FP.F16.E2M1.UNPACK_B R91, R94.B2 ;                   /* 0x0000005eff5b723e */
+        /*1860*/                   F2FP.F16.E2M1.UNPACK_B R92, R95.reuse ;                /* 0x0000005fff5c723e */
+        /*1890*/                   F2FP.F16.E2M1.UNPACK_B R89, R94 ;                      /* 0x0000005eff59723e */
+        /*18b0*/                   F2FP.F16.E2M1.UNPACK_B R91, R95.B2 ;                   /* 0x0000005fff5b723e */
+        /*1950*/                   F2FP.F16.E2M1.UNPACK_B R89, R88 ;                      /* 0x00000058ff59723e */
+        /*19c0*/                   F2FP.F16.E2M1.UNPACK_B R90, R90 ;                      /* 0x0000005aff5a723e */
+        /*19d0*/                   F2FP.F16.E2M1.UNPACK_B R88, R88 ;                      /* 0x00000058ff58723e */
+        /*19e0*/                   F2FP.F16.E2M1.UNPACK_B R91, R91 ;                      /* 0x0000005bff5b723e */

@@ -1,0 +1,82 @@
+{
+  "dense_D128_bs1_sl16384": {
+    "cold_us": 43.328,
+    "graph_us": 22.546,
+    "gbps": 435.6,
+    "splits": 65,
+    "speedup_vs_v0_cold": 2.84,
+    "speedup_vs_g2_cold": 1.29
+  },
+  "dense_D128_bs1_sl262144": {
+    "cold_us": 287.744,
+    "graph_us": 228.18,
+    "gbps": 1049.5,
+    "splits": 94,
+    "speedup_vs_v0_cold": 2.95,
+    "speedup_vs_g2_cold": 1.05
+  },
+  "dense_D128_bs4_sl262144": {
+    "cold_us": 1124.352,
+    "graph_us": 1060.057,
+    "gbps": 1074.4,
+    "splits": 24,
+    "speedup_vs_v0_cold": 2.72,
+    "speedup_vs_g2_cold": 0.89
+  },
+  "dense_D128_bs16_sl262144": {
+    "cold_us": 4271.104,
+    "graph_us": 4205.401,
+    "gbps": 1131.3,
+    "splits": 6,
+    "speedup_vs_v0_cold": 2.9,
+    "speedup_vs_g2_cold": 0.93
+  },
+  "dense_D256_bs1_sl16384": {
+    "cold_us": 38.88,
+    "graph_us": 24.621,
+    "gbps": 242.7,
+    "splits": 65,
+    "speedup_vs_v0_cold": 7.08,
+    "speedup_vs_g2_cold": 1.05
+  },
+  "dense_D256_bs1_sl262144": {
+    "cold_us": 176.128,
+    "graph_us": 133.04,
+    "gbps": 857.3,
+    "splits": 188,
+    "speedup_vs_v0_cold": 4.7,
+    "speedup_vs_g2_cold": 1.05
+  },
+  "dense_D256_bs4_sl262144": {
+    "cold_us": 513.024,
+    "graph_us": 458.927,
+    "gbps": 1177.3,
+    "splits": 94,
+    "speedup_vs_v0_cold": 4.15,
+    "speedup_vs_g2_cold": 1.05
+  },
+  "dense_D256_bs16_sl262144": {
+    "cold_us": 2215.936,
+    "graph_us": 2162.388,
+    "gbps": 1090.2,
+    "splits": 24,
+    "speedup_vs_v0_cold": 3.61,
+    "speedup_vs_g2_cold": 0.84
+  },
+  "qsa_sparse_D256_bs1_sl262144": {
+    "cold_us": 22.528,
+    "graph_us": 12.359,
+    "gbps": 52.4,
+    "splits": 33,
+    "speedup_vs_v0_cold": 3.0,
+    "speedup_vs_g2_cold": 1.18
+  },
+  "qsa_sparse_D256_bs4_sl262144": {
+    "cold_us": 28.672,
+    "graph_us": 16.374,
+    "gbps": 164.6,
+    "splits": 33,
+    "speedup_vs_v0_cold": 2.64,
+    "speedup_vs_g2_cold": 1.14
+  }
+}

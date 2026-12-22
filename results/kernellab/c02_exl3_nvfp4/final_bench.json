@@ -1,0 +1,7119 @@
+{
+  "timestamp": "2026-12-11T17:45:16Z",
+  "gpu": {
+    "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "sm": "sm_120",
+    "sm_count": 188,
+    "total_memory_gib": 94.97,
+    "measured_hbm_roofline_gbps": 1457.18
+  },
+  "trial_config": {
+    "cold_trials": 5,
+    "cold_iters": 25,
+    "graph_trials": 10,
+    "graph_iters": 50
+  },
+  "flashinfer": {
+    "installed": true,
+    "version": "0.7.7",
+    "xqa_callable": "flashinfer.xqa",
+    "notes": ""
+  },
+  "summary": {
+    "all": {
+      "pr738_nvfp4_triton": {
+        "cold": {
+          "n_shapes": 30,
+          "geomean_speedup": 7.4193,
+          "min_speedup": 2.3714,
+          "min_shape": "dense_D256_gqa8_bs1_sl16384",
+          "max_speedup": 73.9722,
+          "max_shape": "qsa_D256_gqa8_bs4_sl262144_K2048",
+          "regressions_lt_1x": []
+        }
+      },
+      "exl3_quant_q4": {
+        "cold": {
+          "n_shapes": 30,
+          "geomean_speedup": 1.3395,
+          "min_speedup": 1.1001,
+          "min_shape": "qsa_D256_gqa8_bs1_sl131072_K2048",
+          "max_speedup": 1.8685,
+          "max_shape": "dense_D128_gqa4_bs16_sl262144",
+          "regressions_lt_1x": []
+        },
+        "graph": {
+          "n_shapes": 30,
+          "geomean_speedup": 1.473,
+          "min_speedup": 1.0008,
+          "min_shape": "qsa_D256_gqa8_bs1_sl65536_K2048",
+          "max_speedup": 2.0392,
+          "max_shape": "dense_D256_gqa8_bs1_sl262144",
+          "regressions_lt_1x": []
+        }
+      },
+      "exl3_fp16": {
+        "cold": {
+          "n_shapes": 30,
+          "geomean_speedup": 2.3336,
+          "min_speedup": 1.2002,
+          "min_shape": "qsa_D256_gqa8_bs1_sl131072_K2048",
+          "max_speedup": 3.3406,
+          "max_shape": "dense_D256_gqa8_bs16_sl262144",
+          "regressions_lt_1x": []
+        },
+        "graph": {
+          "n_shapes": 30,
+          "geomean_speedup": 2.2726,
+          "min_speedup": 0.9902,
+          "min_shape": "qsa_D256_gqa8_bs4_sl65536_K2048",
+          "max_speedup": 4.1845,
+          "max_shape": "dense_D128_gqa4_bs4_sl16384",
+          "regressions_lt_1x": [
+            {
+              "shape": "qsa_D256_gqa8_bs4_sl65536_K2048",
+              "speedup": 0.9902
+            },
+            {
+              "shape": "qsa_D256_gqa8_bs4_sl262144_K2048",
+              "speedup": 0.9993
+            }
+          ]
+        }
+      },
+      "flashinfer_xqa_nvfp4": {
+        "cold": {
+          "n_shapes": 24,
+          "geomean_speedup": 1.0602,
+          "min_speedup": 0.9402,
+          "min_shape": "dense_D256_gqa8_bs4_sl16384",
+          "max_speedup": 1.3159,
+          "max_shape": "dense_D128_gqa4_bs1_sl16384",
+          "regressions_lt_1x": [
+            {
+              "shape": "dense_D128_gqa4_bs1_sl262144",
+              "speedup": 0.9964
+            },
+            {
+              "shape": "dense_D256_gqa8_bs4_sl16384",
+              "speedup": 0.9402
+            },
+            {
+              "shape": "dense_D256_gqa8_bs4_sl131072",
+              "speedup": 0.9509
+            },
+            {
+              "shape": "dense_D256_gqa8_bs4_sl262144",
+              "speedup": 0.9547
+            },
+            {
+              "shape": "dense_D256_gqa8_bs16_sl65536",
+              "speedup": 0.9669
+            },
+            {
+              "shape": "dense_D256_gqa8_bs16_sl131072",
+              "speedup": 0.9783
+            },
+            {
+              "shape": "dense_D256_gqa8_bs16_sl262144",
+              "speedup": 0.9903
+            }
+          ]
+        },
+        "graph": {
+          "n_shapes": 24,
+          "geomean_speedup": 0.963,
+          "min_speedup": 0.6175,
+          "min_shape": "dense_D256_gqa8_bs4_sl16384",
+          "max_speedup": 1.1804,
+          "max_shape": "dense_D128_gqa4_bs16_sl65536",
+          "regressions_lt_1x": [
+            {
+              "shape": "dense_D128_gqa4_bs1_sl16384",
+              "speedup": 0.8185
+            },
+            {
+              "shape": "dense_D128_gqa4_bs1_sl65536",
+              "speedup": 0.8774
+            },
+            {
+              "shape": "dense_D128_gqa4_bs1_sl131072",
+              "speedup": 0.9975
+            },
+            {
+              "shape": "dense_D128_gqa4_bs1_sl262144",
+              "speedup": 0.996
+            },
+            {
+              "shape": "dense_D256_gqa8_bs1_sl65536",
+              "speedup": 0.8711
+            },
+            {
+              "shape": "dense_D256_gqa8_bs1_sl131072",
+              "speedup": 0.8185
+            },
+            {
+              "shape": "dense_D256_gqa8_bs1_sl262144",
+              "speedup": 0.9608
+            },
+            {
+              "shape": "dense_D256_gqa8_bs4_sl16384",
+              "speedup": 0.6175
+            },
+            {
+              "shape": "dense_D256_gqa8_bs4_sl65536",
+              "speedup": 0.845
+            },
+            {
+              "shape": "dense_D256_gqa8_bs4_sl131072",
+              "speedup": 0.9252
+            },
+            {
+              "shape": "dense_D256_gqa8_bs4_sl262144",
+              "speedup": 0.9427
+            },
+            {
+              "shape": "dense_D256_gqa8_bs16_sl16384",
+              "speedup": 0.847
+            },
+            {
+              "shape": "dense_D256_gqa8_bs16_sl65536",
+              "speedup": 0.9651
+            },
+            {
+              "shape": "dense_D256_gqa8_bs16_sl131072",
+              "speedup": 0.9721
+            },
+            {
+              "shape": "dense_D256_gqa8_bs16_sl262144",
+              "speedup": 0.9867
+            }
+          ]
+        }
+      }
+    },
+    "dense": {
+      "pr738_nvfp4_triton": {
+        "cold": {
+          "n_shapes": 24,
+          "geomean_speedup": 5.6026,
+          "min_speedup": 2.3714,
+          "min_shape": "dense_D256_gqa8_bs1_sl16384",
+          "max_speedup": 7.9094,
+          "max_shape": "dense_D256_gqa8_bs16_sl262144",
+          "regressions_lt_1x": []
+        }
+      },
+      "exl3_quant_q4": {
+        "cold": {
+          "n_shapes": 24,
+          "geomean_speedup": 1.392,
+          "min_speedup": 1.1045,
+          "min_shape": "dense_D256_gqa8_bs4_sl16384",
+          "max_speedup": 1.8685,
+          "max_shape": "dense_D128_gqa4_bs16_sl262144",
+          "regressions_lt_1x": []
+        },
+        "graph": {
+          "n_shapes": 24,
+          "geomean_speedup": 1.5955,
+          "min_speedup": 1.2504,
+          "min_shape": "dense_D256_gqa8_bs4_sl16384",
+          "max_speedup": 2.0392,
+          "max_shape": "dense_D256_gqa8_bs1_sl262144",
+          "regressions_lt_1x": []
+        }
+      },
+      "exl3_fp16": {
+        "cold": {
+          "n_shapes": 24,
+          "geomean_speedup": 2.7076,
+          "min_speedup": 1.6571,
+          "min_shape": "dense_D256_gqa8_bs1_sl16384",
+          "max_speedup": 3.3406,
+          "max_shape": "dense_D256_gqa8_bs16_sl262144",
+          "regressions_lt_1x": []
+        },
+        "graph": {
+          "n_shapes": 24,
+          "geomean_speedup": 2.7913,
+          "min_speedup": 1.0031,
+          "min_shape": "dense_D128_gqa4_bs1_sl16384",
+          "max_speedup": 4.1845,
+          "max_shape": "dense_D128_gqa4_bs4_sl16384",
+          "regressions_lt_1x": []
+        }
+      },
+      "flashinfer_xqa_nvfp4": {
+        "cold": {
+          "n_shapes": 24,
+          "geomean_speedup": 1.0602,
+          "min_speedup": 0.9402,
+          "min_shape": "dense_D256_gqa8_bs4_sl16384",
+          "max_speedup": 1.3159,
+          "max_shape": "dense_D128_gqa4_bs1_sl16384",
+          "regressions_lt_1x": [
+            {
+              "shape": "dense_D128_gqa4_bs1_sl262144",
+              "speedup": 0.9964
+            },
+            {
+              "shape": "dense_D256_gqa8_bs4_sl16384",
+              "speedup": 0.9402
+            },
+            {
+              "shape": "dense_D256_gqa8_bs4_sl131072",
+              "speedup": 0.9509
+            },
+            {
+              "shape": "dense_D256_gqa8_bs4_sl262144",
+              "speedup": 0.9547
+            },
+            {
+              "shape": "dense_D256_gqa8_bs16_sl65536",
+              "speedup": 0.9669
+            },
+            {
+              "shape": "dense_D256_gqa8_bs16_sl131072",
+              "speedup": 0.9783
+            },
+            {
+              "shape": "dense_D256_gqa8_bs16_sl262144",
+              "speedup": 0.9903
+            }
+          ]
+        },
+        "graph": {
+          "n_shapes": 24,
+          "geomean_speedup": 0.963,
+          "min_speedup": 0.6175,
+          "min_shape": "dense_D256_gqa8_bs4_sl16384",
+          "max_speedup": 1.1804,
+          "max_shape": "dense_D128_gqa4_bs16_sl65536",
+          "regressions_lt_1x": [
+            {
+              "shape": "dense_D128_gqa4_bs1_sl16384",
+              "speedup": 0.8185
+            },
+            {
+              "shape": "dense_D128_gqa4_bs1_sl65536",
+              "speedup": 0.8774
+            },
+            {
+              "shape": "dense_D128_gqa4_bs1_sl131072",
+              "speedup": 0.9975
+            },
+            {
+              "shape": "dense_D128_gqa4_bs1_sl262144",
+              "speedup": 0.996
+            },
+            {
+              "shape": "dense_D256_gqa8_bs1_sl65536",
+              "speedup": 0.8711
+            },
+            {
+              "shape": "dense_D256_gqa8_bs1_sl131072",
+              "speedup": 0.8185
+            },
+            {
+              "shape": "dense_D256_gqa8_bs1_sl262144",
+              "speedup": 0.9608
+            },
+            {
+              "shape": "dense_D256_gqa8_bs4_sl16384",
+              "speedup": 0.6175
+            },
+            {
+              "shape": "dense_D256_gqa8_bs4_sl65536",
+              "speedup": 0.845
+            },
+            {
+              "shape": "dense_D256_gqa8_bs4_sl131072",
+              "speedup": 0.9252
+            },
+            {
+              "shape": "dense_D256_gqa8_bs4_sl262144",
+              "speedup": 0.9427
+            },
+            {
+              "shape": "dense_D256_gqa8_bs16_sl16384",
+              "speedup": 0.847
+            },
+            {
+              "shape": "dense_D256_gqa8_bs16_sl65536",
+              "speedup": 0.9651
+            },
+            {
+              "shape": "dense_D256_gqa8_bs16_sl131072",
+              "speedup": 0.9721
+            },
+            {
+              "shape": "dense_D256_gqa8_bs16_sl262144",
+              "speedup": 0.9867
+            }
+          ]
+        }
+      }
+    },
+    "qsa": {
+      "pr738_nvfp4_triton": {
+        "cold": {
+          "n_shapes": 6,
+          "geomean_speedup": 22.8165,
+          "min_speedup": 7.6824,
+          "min_shape": "qsa_D256_gqa8_bs1_sl65536_K2048",
+          "max_speedup": 73.9722,
+          "max_shape": "qsa_D256_gqa8_bs4_sl262144_K2048",
+          "regressions_lt_1x": []
+        }
+      },
+      "exl3_quant_q4": {
+        "cold": {
+          "n_shapes": 6,
+          "geomean_speedup": 1.1485,
+          "min_speedup": 1.1001,
+          "min_shape": "qsa_D256_gqa8_bs1_sl131072_K2048",
+          "max_speedup": 1.2299,
+          "max_shape": "qsa_D256_gqa8_bs4_sl262144_K2048",
+          "regressions_lt_1x": []
+        },
+        "graph": {
+          "n_shapes": 6,
+          "geomean_speedup": 1.0699,
+          "min_speedup": 1.0008,
+          "min_shape": "qsa_D256_gqa8_bs1_sl65536_K2048",
+          "max_speedup": 1.1443,
+          "max_shape": "qsa_D256_gqa8_bs4_sl262144_K2048",
+          "regressions_lt_1x": []
+        }
+      },
+      "exl3_fp16": {
+        "cold": {
+          "n_shapes": 6,
+          "geomean_speedup": 1.2877,
+          "min_speedup": 1.2002,
+          "min_shape": "qsa_D256_gqa8_bs1_sl131072_K2048",
+          "max_speedup": 1.3847,
+          "max_shape": "qsa_D256_gqa8_bs4_sl262144_K2048",
+          "regressions_lt_1x": []
+        },
+        "graph": {
+          "n_shapes": 6,
+          "geomean_speedup": 0.9985,
+          "min_speedup": 0.9902,
+          "min_shape": "qsa_D256_gqa8_bs4_sl65536_K2048",
+          "max_speedup": 1.0008,
+          "max_shape": "qsa_D256_gqa8_bs1_sl65536_K2048",
+          "regressions_lt_1x": [
+            {
+              "shape": "qsa_D256_gqa8_bs4_sl65536_K2048",
+              "speedup": 0.9902
+            },
+            {
+              "shape": "qsa_D256_gqa8_bs4_sl262144_K2048",
+              "speedup": 0.9993
+            }
+          ]
+        }
+      }
+    }
+  },
+  "results": [
+    {
+      "kind": "dense",
+      "bsz": 1,
+      "sl": 16384,
+      "n_q_heads": 32,
+      "n_kv_heads": 8,
+      "head_dim": 128,
+      "gqa": 4,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 65,
+          "cold_us": 38.91,
+          "cold_gbps": 485.1,
+          "cold_roofline_pct": 33.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 38.912,
+            "mean_us": 38.707,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 38.139,
+            "ci95_high_us": 39.276,
+            "trial_medians_us": [
+              37.888,
+              38.912,
+              38.912,
+              38.912,
+              38.912
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 22.54,
+          "graph_gbps": 837.3,
+          "graph_roofline_pct": 57.5,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 22.542,
+            "mean_us": 22.545,
+            "std_us": 0.019,
+            "iqr_us": 0.04,
+            "ci95_low_us": 22.531,
+            "ci95_high_us": 22.559,
+            "trial_medians_us": [
+              22.57,
+              22.57,
+              22.556,
+              22.534,
+              22.536,
+              22.529,
+              22.523,
+              22.566,
+              22.547,
+              22.522
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 275.3
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 124.42,
+          "cold_gbps": 151.7,
+          "cold_roofline_pct": 10.4,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 124.416,
+            "mean_us": 124.416,
+            "std_us": 0.627,
+            "iqr_us": 1.024,
+            "ci95_low_us": 123.638,
+            "ci95_high_us": 125.194,
+            "trial_medians_us": [
+              124.928,
+              124.416,
+              124.416,
+              124.928,
+              123.392
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 343.3
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 51.2,
+          "cold_gbps": 368.6,
+          "cold_roofline_pct": 25.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 51.2,
+            "mean_us": 51.2,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 51.2,
+            "ci95_high_us": 51.2,
+            "trial_medians_us": [
+              51.2,
+              51.2,
+              51.2,
+              51.2,
+              51.2
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 30.72,
+          "graph_gbps": 614.4,
+          "graph_roofline_pct": 42.2,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 30.722,
+            "mean_us": 30.725,
+            "std_us": 0.019,
+            "iqr_us": 0.023,
+            "ci95_low_us": 30.711,
+            "ci95_high_us": 30.738,
+            "trial_medians_us": [
+              30.762,
+              30.721,
+              30.698,
+              30.732,
+              30.716,
+              30.731,
+              30.722,
+              30.701,
+              30.719,
+              30.746
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 277.3
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 83.97,
+          "cold_gbps": 799.2,
+          "cold_roofline_pct": 54.8,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 83.968,
+            "mean_us": 83.968,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 83.968,
+            "ci95_high_us": 83.968,
+            "trial_medians_us": [
+              83.968,
+              83.968,
+              83.968,
+              83.968,
+              83.968
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 22.61,
+          "graph_gbps": 2968.4,
+          "graph_roofline_pct": 203.7,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 22.608,
+            "mean_us": 22.596,
+            "std_us": 0.044,
+            "iqr_us": 0.069,
+            "ci95_low_us": 22.564,
+            "ci95_high_us": 22.627,
+            "trial_medians_us": [
+              22.607,
+              22.622,
+              22.658,
+              22.583,
+              22.609,
+              22.534,
+              22.644,
+              22.523,
+              22.611,
+              22.566
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 324.0
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 51.2,
+          "cold_gbps": 368.6,
+          "cold_roofline_pct": 25.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 51.2,
+            "mean_us": 51.2,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 51.2,
+            "ci95_high_us": 51.2,
+            "trial_medians_us": [
+              51.2,
+              51.2,
+              51.2,
+              51.2,
+              51.2
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 18.45,
+          "graph_gbps": 1023.2,
+          "graph_roofline_pct": 70.2,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 18.446,
+            "mean_us": 18.454,
+            "std_us": 0.019,
+            "iqr_us": 0.038,
+            "ci95_low_us": 18.44,
+            "ci95_high_us": 18.467,
+            "trial_medians_us": [
+              18.483,
+              18.444,
+              18.449,
+              18.434,
+              18.44,
+              18.464,
+              18.438,
+              18.475,
+              18.477,
+              18.435
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 402.1
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 1,
+      "sl": 65536,
+      "n_q_heads": 32,
+      "n_kv_heads": 8,
+      "head_dim": 128,
+      "gqa": 4,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 94,
+          "cold_us": 95.23,
+          "cold_gbps": 792.8,
+          "cold_roofline_pct": 54.4,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 95.232,
+            "mean_us": 95.232,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 95.232,
+            "ci95_high_us": 95.232,
+            "trial_medians_us": [
+              95.232,
+              95.232,
+              95.232,
+              95.232,
+              95.232
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 51.4,
+          "graph_gbps": 1468.9,
+          "graph_roofline_pct": 100.8,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 51.398,
+            "mean_us": 51.449,
+            "std_us": 0.133,
+            "iqr_us": 0.207,
+            "ci95_low_us": 51.354,
+            "ci95_high_us": 51.544,
+            "trial_medians_us": [
+              51.718,
+              51.346,
+              51.442,
+              51.402,
+              51.286,
+              51.558,
+              51.364,
+              51.591,
+              51.389,
+              51.394
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 329.8
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 481.28,
+          "cold_gbps": 156.9,
+          "cold_roofline_pct": 10.8,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 481.28,
+            "mean_us": 481.485,
+            "std_us": 0.584,
+            "iqr_us": 1.024,
+            "ci95_low_us": 480.76,
+            "ci95_high_us": 482.21,
+            "trial_medians_us": [
+              480.768,
+              481.792,
+              482.304,
+              481.28,
+              481.28
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 589.3
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 109.57,
+          "cold_gbps": 689.0,
+          "cold_roofline_pct": 47.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 109.568,
+            "mean_us": 109.363,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 108.795,
+            "ci95_high_us": 109.932,
+            "trial_medians_us": [
+              109.568,
+              109.568,
+              109.568,
+              109.568,
+              108.544
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 79.95,
+          "graph_gbps": 944.3,
+          "graph_roofline_pct": 64.8,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 79.951,
+            "mean_us": 79.996,
+            "std_us": 0.13,
+            "iqr_us": 0.155,
+            "ci95_low_us": 79.904,
+            "ci95_high_us": 80.089,
+            "trial_medians_us": [
+              80.29,
+              80.148,
+              79.921,
+              79.94,
+              79.885,
+              79.924,
+              79.971,
+              80.04,
+              79.962,
+              79.885
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 331.3
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 253.95,
+          "cold_gbps": 1057.0,
+          "cold_roofline_pct": 72.5,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 253.952,
+            "mean_us": 253.952,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 253.952,
+            "ci95_high_us": 253.952,
+            "trial_medians_us": [
+              253.952,
+              253.952,
+              253.952,
+              253.952,
+              253.952
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 191.04,
+          "graph_gbps": 1405.2,
+          "graph_roofline_pct": 96.4,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 191.036,
+            "mean_us": 191.075,
+            "std_us": 0.16,
+            "iqr_us": 0.253,
+            "ci95_low_us": 190.96,
+            "ci95_high_us": 191.189,
+            "trial_medians_us": [
+              191.378,
+              190.913,
+              191.162,
+              190.911,
+              191.263,
+              190.941,
+              191.139,
+              190.979,
+              190.966,
+              191.094
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 516.0
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 95.23,
+          "cold_gbps": 792.8,
+          "cold_roofline_pct": 54.4,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 95.232,
+            "mean_us": 95.232,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 95.232,
+            "ci95_high_us": 95.232,
+            "trial_medians_us": [
+              95.232,
+              95.232,
+              95.232,
+              95.232,
+              95.232
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 45.1,
+          "graph_gbps": 1674.0,
+          "graph_roofline_pct": 114.9,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 45.101,
+            "mean_us": 45.106,
+            "std_us": 0.028,
+            "iqr_us": 0.047,
+            "ci95_low_us": 45.086,
+            "ci95_high_us": 45.126,
+            "trial_medians_us": [
+              45.14,
+              45.103,
+              45.079,
+              45.113,
+              45.137,
+              45.095,
+              45.053,
+              45.14,
+              45.096,
+              45.099
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 456.1
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 1,
+      "sl": 131072,
+      "n_q_heads": 32,
+      "n_kv_heads": 8,
+      "head_dim": 128,
+      "gqa": 4,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 94,
+          "cold_us": 167.3,
+          "cold_gbps": 902.6,
+          "cold_roofline_pct": 61.9,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 167.296,
+            "mean_us": 167.398,
+            "std_us": 0.515,
+            "iqr_us": 1.024,
+            "ci95_low_us": 166.759,
+            "ci95_high_us": 168.038,
+            "trial_medians_us": [
+              167.296,
+              167.936,
+              166.912,
+              166.912,
+              167.936
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 116.48,
+          "graph_gbps": 1296.3,
+          "graph_roofline_pct": 89.0,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 116.479,
+            "mean_us": 116.452,
+            "std_us": 0.21,
+            "iqr_us": 0.295,
+            "ci95_low_us": 116.301,
+            "ci95_high_us": 116.602,
+            "trial_medians_us": [
+              116.623,
+              116.646,
+              116.456,
+              116.502,
+              116.754,
+              116.01,
+              116.374,
+              116.506,
+              116.303,
+              116.344
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 401.8
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 919.04,
+          "cold_gbps": 164.3,
+          "cold_roofline_pct": 11.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 919.04,
+            "mean_us": 919.347,
+            "std_us": 0.93,
+            "iqr_us": 1.792,
+            "ci95_low_us": 918.193,
+            "ci95_high_us": 920.502,
+            "trial_medians_us": [
+              919.04,
+              920.576,
+              918.528,
+              920.064,
+              918.528
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 917.3
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 196.61,
+          "cold_gbps": 768.0,
+          "cold_roofline_pct": 52.7,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 196.608,
+            "mean_us": 197.018,
+            "std_us": 0.561,
+            "iqr_us": 1.024,
+            "ci95_low_us": 196.321,
+            "ci95_high_us": 197.714,
+            "trial_medians_us": [
+              197.632,
+              197.632,
+              196.608,
+              196.608,
+              196.608
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 162.83,
+          "graph_gbps": 927.3,
+          "graph_roofline_pct": 63.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 162.83,
+            "mean_us": 162.869,
+            "std_us": 0.741,
+            "iqr_us": 1.338,
+            "ci95_low_us": 162.338,
+            "ci95_high_us": 163.399,
+            "trial_medians_us": [
+              163.996,
+              163.846,
+              163.433,
+              163.204,
+              161.993,
+              162.282,
+              162.644,
+              163.015,
+              162.262,
+              162.009
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 403.3
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 428.03,
+          "cold_gbps": 1254.3,
+          "cold_roofline_pct": 86.1,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 428.032,
+            "mean_us": 428.237,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 427.668,
+            "ci95_high_us": 428.805,
+            "trial_medians_us": [
+              428.032,
+              428.032,
+              428.032,
+              429.056,
+              428.032
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 365.28,
+          "graph_gbps": 1469.8,
+          "graph_roofline_pct": 100.9,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 365.276,
+            "mean_us": 365.305,
+            "std_us": 0.096,
+            "iqr_us": 0.123,
+            "ci95_low_us": 365.236,
+            "ci95_high_us": 365.373,
+            "trial_medians_us": [
+              365.396,
+              365.268,
+              365.28,
+              365.469,
+              365.368,
+              365.271,
+              365.37,
+              365.273,
+              365.209,
+              365.144
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 772.0
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 181.25,
+          "cold_gbps": 833.1,
+          "cold_roofline_pct": 57.2,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 181.248,
+            "mean_us": 181.248,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 181.248,
+            "ci95_high_us": 181.248,
+            "trial_medians_us": [
+              181.248,
+              181.248,
+              181.248,
+              181.248,
+              181.248
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 116.19,
+          "graph_gbps": 1299.5,
+          "graph_roofline_pct": 89.2,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 116.193,
+            "mean_us": 116.187,
+            "std_us": 0.142,
+            "iqr_us": 0.209,
+            "ci95_low_us": 116.086,
+            "ci95_high_us": 116.289,
+            "trial_medians_us": [
+              116.175,
+              116.197,
+              116.029,
+              116.223,
+              116.287,
+              116.304,
+              116.189,
+              116.433,
+              115.935,
+              116.1
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 528.1
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 1,
+      "sl": 262144,
+      "n_q_heads": 32,
+      "n_kv_heads": 8,
+      "head_dim": 128,
+      "gqa": 4,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 94,
+          "cold_us": 285.7,
+          "cold_gbps": 1057.0,
+          "cold_roofline_pct": 72.5,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 285.696,
+            "mean_us": 285.491,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 284.923,
+            "ci95_high_us": 286.06,
+            "trial_medians_us": [
+              285.696,
+              284.672,
+              285.696,
+              285.696,
+              285.696
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 219.4,
+          "graph_gbps": 1376.4,
+          "graph_roofline_pct": 94.5,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 219.4,
+            "mean_us": 219.698,
+            "std_us": 0.733,
+            "iqr_us": 0.924,
+            "ci95_low_us": 219.174,
+            "ci95_high_us": 220.222,
+            "trial_medians_us": [
+              221.146,
+              220.902,
+              219.834,
+              219.544,
+              219.382,
+              219.171,
+              219.418,
+              219.179,
+              219.304,
+              219.098
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 545.8
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 1755.14,
+          "cold_gbps": 172.1,
+          "cold_roofline_pct": 11.8,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 1755.136,
+            "mean_us": 1754.624,
+            "std_us": 1.619,
+            "iqr_us": 2.816,
+            "ci95_low_us": 1752.614,
+            "ci95_high_us": 1756.634,
+            "trial_medians_us": [
+              1752.064,
+              1754.112,
+              1755.136,
+              1755.648,
+              1756.16
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 1573.3
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 338.94,
+          "cold_gbps": 891.0,
+          "cold_roofline_pct": 61.1,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 338.944,
+            "mean_us": 339.354,
+            "std_us": 1.553,
+            "iqr_us": 2.048,
+            "ci95_low_us": 337.426,
+            "ci95_high_us": 341.282,
+            "trial_medians_us": [
+              342.016,
+              338.944,
+              337.92,
+              338.944,
+              338.944
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 294.73,
+          "graph_gbps": 1024.6,
+          "graph_roofline_pct": 70.3,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 294.733,
+            "mean_us": 297.411,
+            "std_us": 5.721,
+            "iqr_us": 4.31,
+            "ci95_low_us": 293.319,
+            "ci95_high_us": 301.504,
+            "trial_medians_us": [
+              309.277,
+              307.018,
+              296.185,
+              294.928,
+              294.586,
+              294.643,
+              294.624,
+              294.575,
+              294.824,
+              293.453
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 547.3
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 777.22,
+          "cold_gbps": 1381.5,
+          "cold_roofline_pct": 94.8,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 777.216,
+            "mean_us": 776.806,
+            "std_us": 0.561,
+            "iqr_us": 1.024,
+            "ci95_low_us": 776.11,
+            "ci95_high_us": 777.503,
+            "trial_medians_us": [
+              777.216,
+              776.192,
+              777.216,
+              777.216,
+              776.192
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 714.61,
+          "graph_gbps": 1502.6,
+          "graph_roofline_pct": 103.1,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 714.609,
+            "mean_us": 714.596,
+            "std_us": 0.149,
+            "iqr_us": 0.184,
+            "ci95_low_us": 714.49,
+            "ci95_high_us": 714.702,
+            "trial_medians_us": [
+              714.671,
+              714.65,
+              714.443,
+              714.568,
+              714.534,
+              714.337,
+              714.862,
+              714.518,
+              714.703,
+              714.676
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 1284.0
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 284.67,
+          "cold_gbps": 1060.8,
+          "cold_roofline_pct": 72.8,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 284.672,
+            "mean_us": 284.672,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 284.672,
+            "ci95_high_us": 284.672,
+            "trial_medians_us": [
+              284.672,
+              284.672,
+              284.672,
+              284.672,
+              284.672
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 218.53,
+          "graph_gbps": 1381.9,
+          "graph_roofline_pct": 94.8,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 218.53,
+            "mean_us": 219.227,
+            "std_us": 1.158,
+            "iqr_us": 2.293,
+            "ci95_low_us": 218.398,
+            "ci95_high_us": 220.055,
+            "trial_medians_us": [
+              220.562,
+              220.581,
+              220.763,
+              220.319,
+              218.068,
+              218.594,
+              218.467,
+              218.44,
+              218.165,
+              218.31
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 672.1
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 4,
+      "sl": 16384,
+      "n_q_heads": 32,
+      "n_kv_heads": 8,
+      "head_dim": 128,
+      "gqa": 4,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 23,
+          "cold_us": 90.5,
+          "cold_gbps": 834.3,
+          "cold_roofline_pct": 57.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 90.496,
+            "mean_us": 90.47,
+            "std_us": 0.419,
+            "iqr_us": 0.704,
+            "ci95_low_us": 89.951,
+            "ci95_high_us": 90.99,
+            "trial_medians_us": [
+              91.136,
+              90.112,
+              90.496,
+              90.496,
+              90.112
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 45.16,
+          "graph_gbps": 1671.6,
+          "graph_roofline_pct": 114.7,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 45.165,
+            "mean_us": 45.175,
+            "std_us": 0.029,
+            "iqr_us": 0.06,
+            "ci95_low_us": 45.155,
+            "ci95_high_us": 45.196,
+            "trial_medians_us": [
+              45.213,
+              45.214,
+              45.208,
+              45.19,
+              45.149,
+              45.146,
+              45.176,
+              45.154,
+              45.152,
+              45.149
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 330.7
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 487.94,
+          "cold_gbps": 154.7,
+          "cold_roofline_pct": 10.6,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 487.936,
+            "mean_us": 487.93,
+            "std_us": 0.362,
+            "iqr_us": 0.528,
+            "ci95_low_us": 487.48,
+            "ci95_high_us": 488.379,
+            "trial_medians_us": [
+              487.936,
+              487.936,
+              487.424,
+              488.448,
+              487.904
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 592.0
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 112.64,
+          "cold_gbps": 670.3,
+          "cold_roofline_pct": 46.0,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 112.64,
+            "mean_us": 112.845,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 112.276,
+            "ci95_high_us": 113.413,
+            "trial_medians_us": [
+              113.664,
+              112.64,
+              112.64,
+              112.64,
+              112.64
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 84.0,
+          "graph_gbps": 898.8,
+          "graph_roofline_pct": 61.7,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 83.998,
+            "mean_us": 83.987,
+            "std_us": 0.019,
+            "iqr_us": 0.032,
+            "ci95_low_us": 83.973,
+            "ci95_high_us": 84.001,
+            "trial_medians_us": [
+              83.997,
+              83.973,
+              84.005,
+              83.958,
+              83.998,
+              83.981,
+              83.953,
+              84.0,
+              83.999,
+              84.004
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 332.0
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 251.9,
+          "cold_gbps": 1065.6,
+          "cold_roofline_pct": 73.1,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 251.904,
+            "mean_us": 251.699,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 251.131,
+            "ci95_high_us": 252.268,
+            "trial_medians_us": [
+              251.904,
+              250.88,
+              251.904,
+              251.904,
+              251.904
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 188.97,
+          "graph_gbps": 1420.5,
+          "graph_roofline_pct": 97.5,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 188.968,
+            "mean_us": 189.008,
+            "std_us": 0.115,
+            "iqr_us": 0.215,
+            "ci95_low_us": 188.926,
+            "ci95_high_us": 189.091,
+            "trial_medians_us": [
+              188.884,
+              189.138,
+              189.039,
+              188.932,
+              188.881,
+              188.963,
+              188.93,
+              188.973,
+              189.208,
+              189.132
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 518.9
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 95.23,
+          "cold_gbps": 792.8,
+          "cold_roofline_pct": 54.4,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 95.232,
+            "mean_us": 95.226,
+            "std_us": 0.014,
+            "iqr_us": 0.016,
+            "ci95_low_us": 95.208,
+            "ci95_high_us": 95.243,
+            "trial_medians_us": [
+              95.2,
+              95.232,
+              95.232,
+              95.232,
+              95.232
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 45.16,
+          "graph_gbps": 1671.8,
+          "graph_roofline_pct": 114.7,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 45.159,
+            "mean_us": 45.173,
+            "std_us": 0.066,
+            "iqr_us": 0.076,
+            "ci95_low_us": 45.126,
+            "ci95_high_us": 45.22,
+            "trial_medians_us": [
+              45.267,
+              45.116,
+              45.13,
+              45.098,
+              45.137,
+              45.136,
+              45.303,
+              45.181,
+              45.182,
+              45.182
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 456.2
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 4,
+      "sl": 65536,
+      "n_q_heads": 32,
+      "n_kv_heads": 8,
+      "head_dim": 128,
+      "gqa": 4,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 23,
+          "cold_us": 282.62,
+          "cold_gbps": 1068.5,
+          "cold_roofline_pct": 73.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 282.624,
+            "mean_us": 282.624,
+            "std_us": 0.724,
+            "iqr_us": 1.024,
+            "ci95_low_us": 281.725,
+            "ci95_high_us": 283.523,
+            "trial_medians_us": [
+              282.624,
+              281.6,
+              282.624,
+              283.648,
+              282.624
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 216.81,
+          "graph_gbps": 1392.9,
+          "graph_roofline_pct": 95.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 216.806,
+            "mean_us": 217.191,
+            "std_us": 0.654,
+            "iqr_us": 1.282,
+            "ci95_low_us": 216.723,
+            "ci95_high_us": 217.659,
+            "trial_medians_us": [
+              218.152,
+              218.242,
+              217.977,
+              217.028,
+              216.716,
+              216.778,
+              216.822,
+              216.658,
+              216.747,
+              216.79
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 546.7
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 1762.3,
+          "cold_gbps": 171.4,
+          "cold_roofline_pct": 11.8,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 1762.304,
+            "mean_us": 1762.611,
+            "std_us": 2.22,
+            "iqr_us": 4.352,
+            "ci95_low_us": 1759.855,
+            "ci95_high_us": 1765.367,
+            "trial_medians_us": [
+              1760.768,
+              1762.304,
+              1760.256,
+              1764.352,
+              1765.376
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 1576.0
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 354.3,
+          "cold_gbps": 852.3,
+          "cold_roofline_pct": 58.5,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 354.304,
+            "mean_us": 354.714,
+            "std_us": 1.168,
+            "iqr_us": 2.048,
+            "ci95_low_us": 353.264,
+            "ci95_high_us": 356.163,
+            "trial_medians_us": [
+              356.352,
+              355.328,
+              354.304,
+              354.304,
+              353.28
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 309.41,
+          "graph_gbps": 976.0,
+          "graph_roofline_pct": 67.0,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 309.412,
+            "mean_us": 311.115,
+            "std_us": 4.445,
+            "iqr_us": 0.97,
+            "ci95_low_us": 307.936,
+            "ci95_high_us": 314.295,
+            "trial_medians_us": [
+              323.429,
+              312.623,
+              309.522,
+              309.287,
+              309.331,
+              309.48,
+              309.315,
+              309.37,
+              309.453,
+              309.343
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 548.0
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 775.17,
+          "cold_gbps": 1385.2,
+          "cold_roofline_pct": 95.1,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 775.168,
+            "mean_us": 774.758,
+            "std_us": 0.561,
+            "iqr_us": 1.024,
+            "ci95_low_us": 774.062,
+            "ci95_high_us": 775.455,
+            "trial_medians_us": [
+              775.168,
+              775.168,
+              774.144,
+              775.168,
+              774.144
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 712.7,
+          "graph_gbps": 1506.6,
+          "graph_roofline_pct": 103.4,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 712.696,
+            "mean_us": 712.676,
+            "std_us": 0.115,
+            "iqr_us": 0.172,
+            "ci95_low_us": 712.594,
+            "ci95_high_us": 712.758,
+            "trial_medians_us": [
+              712.728,
+              712.787,
+              712.724,
+              712.793,
+              712.625,
+              712.668,
+              712.778,
+              712.43,
+              712.669,
+              712.559
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 1286.9
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 291.84,
+          "cold_gbps": 1034.8,
+          "cold_roofline_pct": 71.0,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 291.84,
+            "mean_us": 292.659,
+            "std_us": 1.122,
+            "iqr_us": 2.048,
+            "ci95_low_us": 291.267,
+            "ci95_high_us": 294.052,
+            "trial_medians_us": [
+              291.84,
+              293.888,
+              291.84,
+              293.888,
+              291.84
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 222.99,
+          "graph_gbps": 1354.3,
+          "graph_roofline_pct": 92.9,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 222.985,
+            "mean_us": 223.941,
+            "std_us": 1.739,
+            "iqr_us": 2.126,
+            "ci95_low_us": 222.697,
+            "ci95_high_us": 225.185,
+            "trial_medians_us": [
+              227.148,
+              226.972,
+              224.192,
+              224.166,
+              222.781,
+              222.861,
+              222.702,
+              223.062,
+              222.616,
+              222.908
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 672.2
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 4,
+      "sl": 131072,
+      "n_q_heads": 32,
+      "n_kv_heads": 8,
+      "head_dim": 128,
+      "gqa": 4,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 23,
+          "cold_us": 483.33,
+          "cold_gbps": 1249.6,
+          "cold_roofline_pct": 85.8,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 483.328,
+            "mean_us": 483.533,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 482.964,
+            "ci95_high_us": 484.101,
+            "trial_medians_us": [
+              483.328,
+              483.328,
+              483.328,
+              483.328,
+              484.352
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 417.24,
+          "graph_gbps": 1447.6,
+          "graph_roofline_pct": 99.3,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 417.242,
+            "mean_us": 417.186,
+            "std_us": 0.237,
+            "iqr_us": 0.428,
+            "ci95_low_us": 417.016,
+            "ci95_high_us": 417.355,
+            "trial_medians_us": [
+              416.999,
+              417.186,
+              417.453,
+              417.485,
+              417.299,
+              416.918,
+              416.812,
+              417.013,
+              417.298,
+              417.391
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 834.7
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 3422.21,
+          "cold_gbps": 176.5,
+          "cold_roofline_pct": 12.1,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 3422.208,
+            "mean_us": 3421.389,
+            "std_us": 1.179,
+            "iqr_us": 2.048,
+            "ci95_low_us": 3419.926,
+            "ci95_high_us": 3422.852,
+            "trial_medians_us": [
+              3422.208,
+              3422.208,
+              3422.208,
+              3419.648,
+              3420.672
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 2888.0
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 634.88,
+          "cold_gbps": 951.3,
+          "cold_roofline_pct": 65.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 634.88,
+            "mean_us": 643.277,
+            "std_us": 11.994,
+            "iqr_us": 22.016,
+            "ci95_low_us": 628.386,
+            "ci95_high_us": 658.167,
+            "trial_medians_us": [
+              657.408,
+              655.36,
+              634.88,
+              634.88,
+              633.856
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 600.58,
+          "graph_gbps": 1005.7,
+          "graph_roofline_pct": 69.0,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 600.576,
+            "mean_us": 600.593,
+            "std_us": 0.165,
+            "iqr_us": 0.182,
+            "ci95_low_us": 600.475,
+            "ci95_high_us": 600.712,
+            "trial_medians_us": [
+              600.319,
+              600.557,
+              600.625,
+              600.577,
+              600.906,
+              600.685,
+              600.392,
+              600.559,
+              600.575,
+              600.735
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 836.0
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 1473.54,
+          "cold_gbps": 1457.4,
+          "cold_roofline_pct": 100.0,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 1473.536,
+            "mean_us": 1473.536,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 1473.536,
+            "ci95_high_us": 1473.536,
+            "trial_medians_us": [
+              1473.536,
+              1473.536,
+              1473.536,
+              1473.536,
+              1473.536
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 1411.07,
+          "graph_gbps": 1521.9,
+          "graph_roofline_pct": 104.4,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 1411.071,
+            "mean_us": 1411.089,
+            "std_us": 0.151,
+            "iqr_us": 0.253,
+            "ci95_low_us": 1410.981,
+            "ci95_high_us": 1411.197,
+            "trial_medians_us": [
+              1411.262,
+              1411.06,
+              1411.336,
+              1411.175,
+              1410.879,
+              1411.198,
+              1411.082,
+              1410.977,
+              1411.009,
+              1410.913
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 2310.9
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 509.98,
+          "cold_gbps": 1184.3,
+          "cold_roofline_pct": 81.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 509.984,
+            "mean_us": 510.976,
+            "std_us": 1.431,
+            "iqr_us": 2.544,
+            "ci95_low_us": 509.199,
+            "ci95_high_us": 512.753,
+            "trial_medians_us": [
+              512.0,
+              509.984,
+              512.992,
+              509.952,
+              509.952
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 439.71,
+          "graph_gbps": 1373.6,
+          "graph_roofline_pct": 94.3,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 439.707,
+            "mean_us": 439.899,
+            "std_us": 0.889,
+            "iqr_us": 0.856,
+            "ci95_low_us": 439.263,
+            "ci95_high_us": 440.534,
+            "trial_medians_us": [
+              441.98,
+              440.715,
+              439.737,
+              439.4,
+              439.202,
+              439.677,
+              438.886,
+              439.969,
+              440.029,
+              439.392
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 960.2
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 4,
+      "sl": 262144,
+      "n_q_heads": 32,
+      "n_kv_heads": 8,
+      "head_dim": 128,
+      "gqa": 4,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 23,
+          "cold_us": 887.81,
+          "cold_gbps": 1360.6,
+          "cold_roofline_pct": 93.4,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 887.808,
+            "mean_us": 887.808,
+            "std_us": 0.724,
+            "iqr_us": 1.024,
+            "ci95_low_us": 886.909,
+            "ci95_high_us": 888.707,
+            "trial_medians_us": [
+              887.808,
+              886.784,
+              887.808,
+              888.832,
+              887.808
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 820.92,
+          "graph_gbps": 1471.5,
+          "graph_roofline_pct": 101.0,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 820.917,
+            "mean_us": 820.939,
+            "std_us": 0.393,
+            "iqr_us": 0.545,
+            "ci95_low_us": 820.657,
+            "ci95_high_us": 821.22,
+            "trial_medians_us": [
+              820.861,
+              821.782,
+              820.974,
+              821.189,
+              820.796,
+              820.592,
+              821.16,
+              820.632,
+              820.372,
+              821.029
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 1410.7
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 6738.43,
+          "cold_gbps": 179.3,
+          "cold_roofline_pct": 12.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 6738.432,
+            "mean_us": 6739.456,
+            "std_us": 3.899,
+            "iqr_us": 5.632,
+            "ci95_low_us": 6734.615,
+            "ci95_high_us": 6744.297,
+            "trial_medians_us": [
+              6746.112,
+              6738.432,
+              6738.944,
+              6737.92,
+              6735.872
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 5512.0
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 1214.46,
+          "cold_gbps": 994.6,
+          "cold_roofline_pct": 68.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 1214.464,
+            "mean_us": 1223.27,
+            "std_us": 21.426,
+            "iqr_us": 25.088,
+            "ci95_low_us": 1196.671,
+            "ci95_high_us": 1249.87,
+            "trial_medians_us": [
+              1261.568,
+              1214.464,
+              1212.416,
+              1214.464,
+              1213.44
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 1182.5,
+          "graph_gbps": 1021.5,
+          "graph_roofline_pct": 70.1,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 1182.499,
+            "mean_us": 1182.544,
+            "std_us": 0.185,
+            "iqr_us": 0.177,
+            "ci95_low_us": 1182.412,
+            "ci95_high_us": 1182.676,
+            "trial_medians_us": [
+              1183.009,
+              1182.6,
+              1182.376,
+              1182.461,
+              1182.536,
+              1182.376,
+              1182.581,
+              1182.456,
+              1182.607,
+              1182.441
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 1412.0
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 2870.27,
+          "cold_gbps": 1496.4,
+          "cold_roofline_pct": 102.7,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 2870.272,
+            "mean_us": 2870.477,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 2869.908,
+            "ci95_high_us": 2871.045,
+            "trial_medians_us": [
+              2871.296,
+              2870.272,
+              2870.272,
+              2870.272,
+              2870.272
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 2806.34,
+          "graph_gbps": 1530.5,
+          "graph_roofline_pct": 105.0,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 2806.342,
+            "mean_us": 2806.3,
+            "std_us": 0.208,
+            "iqr_us": 0.338,
+            "ci95_low_us": 2806.151,
+            "ci95_high_us": 2806.449,
+            "trial_medians_us": [
+              2806.569,
+              2806.512,
+              2806.334,
+              2806.349,
+              2805.889,
+              2806.388,
+              2806.095,
+              2806.257,
+              2806.148,
+              2806.459
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 4358.9
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 930.82,
+          "cold_gbps": 1297.7,
+          "cold_roofline_pct": 89.1,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 930.816,
+            "mean_us": 933.274,
+            "std_us": 5.683,
+            "iqr_us": 8.192,
+            "ci95_low_us": 926.218,
+            "ci95_high_us": 940.329,
+            "trial_medians_us": [
+              943.104,
+              932.864,
+              930.816,
+              930.816,
+              928.768
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 864.49,
+          "graph_gbps": 1397.3,
+          "graph_roofline_pct": 95.9,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 864.493,
+            "mean_us": 864.497,
+            "std_us": 0.548,
+            "iqr_us": 0.56,
+            "ci95_low_us": 864.105,
+            "ci95_high_us": 864.889,
+            "trial_medians_us": [
+              864.435,
+              864.609,
+              864.685,
+              865.664,
+              864.823,
+              864.55,
+              863.576,
+              864.409,
+              864.209,
+              864.01
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 1536.2
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 16,
+      "sl": 16384,
+      "n_q_heads": 32,
+      "n_kv_heads": 8,
+      "head_dim": 128,
+      "gqa": 4,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 5,
+          "cold_us": 282.62,
+          "cold_gbps": 1068.5,
+          "cold_roofline_pct": 73.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 282.624,
+            "mean_us": 282.419,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 281.851,
+            "ci95_high_us": 282.988,
+            "trial_medians_us": [
+              282.624,
+              282.624,
+              281.6,
+              282.624,
+              282.624
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 219.53,
+          "graph_gbps": 1375.6,
+          "graph_roofline_pct": 94.4,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 219.534,
+            "mean_us": 219.58,
+            "std_us": 0.15,
+            "iqr_us": 0.159,
+            "ci95_low_us": 219.473,
+            "ci95_high_us": 219.688,
+            "trial_medians_us": [
+              219.496,
+              219.476,
+              219.397,
+              219.608,
+              219.777,
+              219.539,
+              219.53,
+              219.896,
+              219.496,
+              219.588
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 550.1
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 1759.23,
+          "cold_gbps": 171.7,
+          "cold_roofline_pct": 11.8,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 1759.232,
+            "mean_us": 1759.13,
+            "std_us": 0.428,
+            "iqr_us": 0.768,
+            "ci95_low_us": 1758.598,
+            "ci95_high_us": 1759.661,
+            "trial_medians_us": [
+              1758.72,
+              1759.744,
+              1759.232,
+              1759.232,
+              1758.72
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 1590.9
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 431.1,
+          "cold_gbps": 700.5,
+          "cold_roofline_pct": 48.1,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 431.104,
+            "mean_us": 431.098,
+            "std_us": 0.014,
+            "iqr_us": 0.016,
+            "ci95_low_us": 431.08,
+            "ci95_high_us": 431.115,
+            "trial_medians_us": [
+              431.104,
+              431.104,
+              431.104,
+              431.072,
+              431.104
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 406.21,
+          "graph_gbps": 743.4,
+          "graph_roofline_pct": 51.0,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 406.212,
+            "mean_us": 406.154,
+            "std_us": 0.224,
+            "iqr_us": 0.392,
+            "ci95_low_us": 405.994,
+            "ci95_high_us": 406.314,
+            "trial_medians_us": [
+              405.96,
+              406.365,
+              405.912,
+              406.524,
+              406.196,
+              405.942,
+              405.859,
+              406.241,
+              406.229,
+              406.314
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 550.9
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 777.22,
+          "cold_gbps": 1381.5,
+          "cold_roofline_pct": 94.8,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 777.216,
+            "mean_us": 776.806,
+            "std_us": 0.561,
+            "iqr_us": 1.024,
+            "ci95_low_us": 776.11,
+            "ci95_high_us": 777.503,
+            "trial_medians_us": [
+              776.192,
+              777.216,
+              776.192,
+              777.216,
+              777.216
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 709.8,
+          "graph_gbps": 1512.7,
+          "graph_roofline_pct": 103.8,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 709.797,
+            "mean_us": 709.835,
+            "std_us": 0.144,
+            "iqr_us": 0.194,
+            "ci95_low_us": 709.731,
+            "ci95_high_us": 709.938,
+            "trial_medians_us": [
+              709.733,
+              709.915,
+              709.775,
+              709.712,
+              709.764,
+              709.643,
+              709.903,
+              710.141,
+              709.94,
+              709.819
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 1298.4
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 332.8,
+          "cold_gbps": 907.4,
+          "cold_roofline_pct": 62.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 332.8,
+            "mean_us": 332.39,
+            "std_us": 1.713,
+            "iqr_us": 3.072,
+            "ci95_low_us": 330.263,
+            "ci95_high_us": 334.518,
+            "trial_medians_us": [
+              333.824,
+              332.8,
+              333.824,
+              331.776,
+              329.728
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 254.79,
+          "graph_gbps": 1185.2,
+          "graph_roofline_pct": 81.3,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 254.795,
+            "mean_us": 254.709,
+            "std_us": 0.302,
+            "iqr_us": 0.597,
+            "ci95_low_us": 254.493,
+            "ci95_high_us": 254.925,
+            "trial_medians_us": [
+              254.667,
+              254.279,
+              255.089,
+              254.839,
+              254.378,
+              254.92,
+              254.952,
+              254.95,
+              254.751,
+              254.262
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 672.5
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 16,
+      "sl": 65536,
+      "n_q_heads": 32,
+      "n_kv_heads": 8,
+      "head_dim": 128,
+      "gqa": 4,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 5,
+          "cold_us": 898.05,
+          "cold_gbps": 1345.1,
+          "cold_roofline_pct": 92.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 898.048,
+            "mean_us": 898.253,
+            "std_us": 0.857,
+            "iqr_us": 1.536,
+            "ci95_low_us": 897.189,
+            "ci95_high_us": 899.316,
+            "trial_medians_us": [
+              899.072,
+              898.048,
+              898.048,
+              897.024,
+              899.072
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 829.18,
+          "graph_gbps": 1456.8,
+          "graph_roofline_pct": 100.0,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 829.184,
+            "mean_us": 829.153,
+            "std_us": 0.463,
+            "iqr_us": 0.542,
+            "ci95_low_us": 828.822,
+            "ci95_high_us": 829.484,
+            "trial_medians_us": [
+              828.785,
+              829.265,
+              829.368,
+              828.877,
+              829.481,
+              828.376,
+              828.913,
+              829.18,
+              829.188,
+              830.094
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 1414.1
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 6740.99,
+          "cold_gbps": 179.2,
+          "cold_roofline_pct": 12.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 6740.992,
+            "mean_us": 6742.528,
+            "std_us": 5.815,
+            "iqr_us": 11.008,
+            "ci95_low_us": 6735.308,
+            "ci95_high_us": 6749.747,
+            "trial_medians_us": [
+              6750.72,
+              6740.992,
+              6737.92,
+              6736.896,
+              6746.112
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 5526.9
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 1622.02,
+          "cold_gbps": 744.7,
+          "cold_roofline_pct": 51.1,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 1622.016,
+            "mean_us": 1623.04,
+            "std_us": 1.448,
+            "iqr_us": 2.56,
+            "ci95_low_us": 1621.242,
+            "ci95_high_us": 1624.838,
+            "trial_medians_us": [
+              1625.088,
+              1624.064,
+              1622.016,
+              1622.016,
+              1622.016
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 1596.93,
+          "graph_gbps": 756.4,
+          "graph_roofline_pct": 51.9,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 1596.926,
+            "mean_us": 1596.847,
+            "std_us": 0.275,
+            "iqr_us": 0.45,
+            "ci95_low_us": 1596.65,
+            "ci95_high_us": 1597.044,
+            "trial_medians_us": [
+              1596.845,
+              1597.119,
+              1597.068,
+              1596.454,
+              1597.007,
+              1597.043,
+              1596.348,
+              1596.682,
+              1596.808,
+              1597.094
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 1414.9
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 2869.25,
+          "cold_gbps": 1496.9,
+          "cold_roofline_pct": 102.7,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 2869.248,
+            "mean_us": 2869.043,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 2868.475,
+            "ci95_high_us": 2869.612,
+            "trial_medians_us": [
+              2869.248,
+              2869.248,
+              2868.224,
+              2869.248,
+              2869.248
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 2803.48,
+          "graph_gbps": 1532.0,
+          "graph_roofline_pct": 105.1,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 2803.479,
+            "mean_us": 2803.47,
+            "std_us": 0.349,
+            "iqr_us": 0.525,
+            "ci95_low_us": 2803.22,
+            "ci95_high_us": 2803.719,
+            "trial_medians_us": [
+              2804.033,
+              2802.9,
+              2803.473,
+              2803.482,
+              2803.24,
+              2803.662,
+              2802.988,
+              2803.477,
+              2803.683,
+              2803.761
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 4370.4
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 1051.65,
+          "cold_gbps": 1148.6,
+          "cold_roofline_pct": 78.8,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 1051.648,
+            "mean_us": 1054.925,
+            "std_us": 8.518,
+            "iqr_us": 10.24,
+            "ci95_low_us": 1044.35,
+            "ci95_high_us": 1065.5,
+            "trial_medians_us": [
+              1070.08,
+              1051.648,
+              1051.648,
+              1049.6,
+              1051.648
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 978.74,
+          "graph_gbps": 1234.2,
+          "graph_roofline_pct": 84.7,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 978.743,
+            "mean_us": 978.706,
+            "std_us": 0.356,
+            "iqr_us": 0.457,
+            "ci95_low_us": 978.451,
+            "ci95_high_us": 978.961,
+            "trial_medians_us": [
+              979.22,
+              979.24,
+              978.745,
+              978.822,
+              978.788,
+              978.74,
+              978.572,
+              978.156,
+              978.236,
+              978.541
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 1536.6
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 16,
+      "sl": 131072,
+      "n_q_heads": 32,
+      "n_kv_heads": 8,
+      "head_dim": 128,
+      "gqa": 4,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 5,
+          "cold_us": 1731.58,
+          "cold_gbps": 1395.2,
+          "cold_roofline_pct": 95.7,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 1731.584,
+            "mean_us": 1732.608,
+            "std_us": 5.467,
+            "iqr_us": 10.752,
+            "ci95_low_us": 1725.821,
+            "ci95_high_us": 1739.395,
+            "trial_medians_us": [
+              1726.464,
+              1738.752,
+              1737.728,
+              1731.584,
+              1728.512
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 1669.04,
+          "graph_gbps": 1447.5,
+          "graph_roofline_pct": 99.3,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 1669.038,
+            "mean_us": 1669.252,
+            "std_us": 1.013,
+            "iqr_us": 1.74,
+            "ci95_low_us": 1668.528,
+            "ci95_high_us": 1669.977,
+            "trial_medians_us": [
+              1668.632,
+              1669.64,
+              1669.031,
+              1667.99,
+              1669.045,
+              1668.514,
+              1669.999,
+              1668.129,
+              1670.909,
+              1670.632
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 2566.1
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 13391.87,
+          "cold_gbps": 180.4,
+          "cold_roofline_pct": 12.4,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 13391.872,
+            "mean_us": 13388.697,
+            "std_us": 7.459,
+            "iqr_us": 12.544,
+            "ci95_low_us": 13379.438,
+            "ci95_high_us": 13397.957,
+            "trial_medians_us": [
+              13376.512,
+              13391.872,
+              13393.92,
+              13394.432,
+              13386.752
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 10774.9
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 3207.17,
+          "cold_gbps": 753.3,
+          "cold_roofline_pct": 51.7,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 3207.168,
+            "mean_us": 3207.783,
+            "std_us": 0.916,
+            "iqr_us": 1.536,
+            "ci95_low_us": 3206.645,
+            "ci95_high_us": 3208.92,
+            "trial_medians_us": [
+              3207.168,
+              3207.168,
+              3208.192,
+              3209.216,
+              3207.168
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 3183.63,
+          "graph_gbps": 758.9,
+          "graph_roofline_pct": 52.1,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 3183.631,
+            "mean_us": 3183.744,
+            "std_us": 0.351,
+            "iqr_us": 0.662,
+            "ci95_low_us": 3183.493,
+            "ci95_high_us": 3183.995,
+            "trial_medians_us": [
+              3183.401,
+              3183.988,
+              3183.394,
+              3183.583,
+              3183.634,
+              3184.318,
+              3184.305,
+              3183.407,
+              3183.628,
+              3183.786
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 2566.9
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 5653.5,
+          "cold_gbps": 1519.4,
+          "cold_roofline_pct": 104.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 5653.504,
+            "mean_us": 5653.709,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 5653.14,
+            "ci95_high_us": 5654.277,
+            "trial_medians_us": [
+              5654.528,
+              5653.504,
+              5653.504,
+              5653.504,
+              5653.504
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 5588.58,
+          "graph_gbps": 1537.1,
+          "graph_roofline_pct": 105.5,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 5588.579,
+            "mean_us": 5588.501,
+            "std_us": 0.269,
+            "iqr_us": 0.31,
+            "ci95_low_us": 5588.309,
+            "ci95_high_us": 5588.694,
+            "trial_medians_us": [
+              5588.293,
+              5588.895,
+              5587.916,
+              5588.598,
+              5588.653,
+              5588.561,
+              5588.373,
+              5588.412,
+              5588.618,
+              5588.695
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 8466.4
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 2021.38,
+          "cold_gbps": 1195.2,
+          "cold_roofline_pct": 82.0,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 2021.376,
+            "mean_us": 2022.195,
+            "std_us": 1.122,
+            "iqr_us": 2.048,
+            "ci95_low_us": 2020.802,
+            "ci95_high_us": 2023.588,
+            "trial_medians_us": [
+              2023.424,
+              2021.376,
+              2021.376,
+              2021.376,
+              2023.424
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 1952.3,
+          "graph_gbps": 1237.5,
+          "graph_roofline_pct": 84.9,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 1952.299,
+            "mean_us": 1951.861,
+            "std_us": 1.262,
+            "iqr_us": 2.427,
+            "ci95_low_us": 1950.959,
+            "ci95_high_us": 1952.764,
+            "trial_medians_us": [
+              1953.186,
+              1952.764,
+              1952.378,
+              1950.534,
+              1950.33,
+              1950.917,
+              1953.379,
+              1952.221,
+              1952.818,
+              1950.088
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 2688.6
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 16,
+      "sl": 262144,
+      "n_q_heads": 32,
+      "n_kv_heads": 8,
+      "head_dim": 128,
+      "gqa": 4,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 5,
+          "cold_us": 3411.97,
+          "cold_gbps": 1416.1,
+          "cold_roofline_pct": 97.2,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 3411.968,
+            "mean_us": 3413.606,
+            "std_us": 10.178,
+            "iqr_us": 16.384,
+            "ci95_low_us": 3400.97,
+            "ci95_high_us": 3426.242,
+            "trial_medians_us": [
+              3407.872,
+              3403.776,
+              3414.016,
+              3430.4,
+              3411.968
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 3357.0,
+          "graph_gbps": 1439.3,
+          "graph_roofline_pct": 98.8,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 3356.996,
+            "mean_us": 3357.095,
+            "std_us": 2.401,
+            "iqr_us": 4.376,
+            "ci95_low_us": 3355.377,
+            "ci95_high_us": 3358.812,
+            "trial_medians_us": [
+              3361.12,
+              3356.988,
+              3354.689,
+              3354.749,
+              3355.481,
+              3353.882,
+              3359.494,
+              3358.559,
+              3358.982,
+              3357.004
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 4870.1
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 26699.26,
+          "cold_gbps": 181.0,
+          "cold_roofline_pct": 12.4,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 26699.264,
+            "mean_us": 26700.185,
+            "std_us": 3.385,
+            "iqr_us": 6.4,
+            "ci95_low_us": 26695.984,
+            "ci95_high_us": 26704.387,
+            "trial_medians_us": [
+              26702.335,
+              26696.704,
+              26704.896,
+              26699.264,
+              26697.728
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 21271.0
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 6375.42,
+          "cold_gbps": 757.9,
+          "cold_roofline_pct": 52.0,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 6375.424,
+            "mean_us": 6375.629,
+            "std_us": 1.335,
+            "iqr_us": 2.56,
+            "ci95_low_us": 6373.971,
+            "ci95_high_us": 6377.286,
+            "trial_medians_us": [
+              6374.4,
+              6376.448,
+              6375.424,
+              6377.472,
+              6374.4
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 6338.81,
+          "graph_gbps": 762.3,
+          "graph_roofline_pct": 52.3,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 6338.805,
+            "mean_us": 6342.037,
+            "std_us": 5.523,
+            "iqr_us": 10.861,
+            "ci95_low_us": 6338.086,
+            "ci95_high_us": 6345.988,
+            "trial_medians_us": [
+              6350.442,
+              6350.511,
+              6349.051,
+              6338.828,
+              6338.642,
+              6338.542,
+              6338.782,
+              6339.314,
+              6338.524,
+              6337.732
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 4870.9
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 11229.18,
+          "cold_gbps": 1529.9,
+          "cold_roofline_pct": 105.0,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 11229.184,
+            "mean_us": 11229.184,
+            "std_us": 1.254,
+            "iqr_us": 2.048,
+            "ci95_low_us": 11227.627,
+            "ci95_high_us": 11230.741,
+            "trial_medians_us": [
+              11229.184,
+              11229.184,
+              11228.16,
+              11231.232,
+              11228.16
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 11164.43,
+          "graph_gbps": 1538.8,
+          "graph_roofline_pct": 105.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 11164.432,
+            "mean_us": 11164.465,
+            "std_us": 0.54,
+            "iqr_us": 0.765,
+            "ci95_low_us": 11164.078,
+            "ci95_high_us": 11164.851,
+            "trial_medians_us": [
+              11164.962,
+              11165.045,
+              11163.297,
+              11164.241,
+              11164.324,
+              11165.002,
+              11164.108,
+              11164.541,
+              11164.851,
+              11164.276
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 16658.4
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 3993.6,
+          "cold_gbps": 1209.9,
+          "cold_roofline_pct": 83.0,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 3993.6,
+            "mean_us": 3993.6,
+            "std_us": 3.238,
+            "iqr_us": 6.144,
+            "ci95_low_us": 3989.58,
+            "ci95_high_us": 3997.62,
+            "trial_medians_us": [
+              3997.696,
+              3989.504,
+              3995.648,
+              3993.6,
+              3991.552
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 3918.93,
+          "graph_gbps": 1232.9,
+          "graph_roofline_pct": 84.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 3918.931,
+            "mean_us": 3918.896,
+            "std_us": 1.8,
+            "iqr_us": 1.927,
+            "ci95_low_us": 3917.609,
+            "ci95_high_us": 3920.184,
+            "trial_medians_us": [
+              3919.902,
+              3917.869,
+              3918.914,
+              3918.948,
+              3918.527,
+              3915.139,
+              3922.143,
+              3919.384,
+              3918.067,
+              3920.07
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 4992.7
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 1,
+      "sl": 16384,
+      "n_q_heads": 16,
+      "n_kv_heads": 2,
+      "head_dim": 256,
+      "gqa": 8,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 65,
+          "cold_us": 35.84,
+          "cold_gbps": 263.3,
+          "cold_roofline_pct": 18.1,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 35.84,
+            "mean_us": 35.712,
+            "std_us": 0.286,
+            "iqr_us": 0.32,
+            "ci95_low_us": 35.357,
+            "ci95_high_us": 36.067,
+            "trial_medians_us": [
+              35.84,
+              35.84,
+              35.84,
+              35.2,
+              35.84
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 22.54,
+          "graph_gbps": 418.6,
+          "graph_roofline_pct": 28.7,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 22.544,
+            "mean_us": 22.55,
+            "std_us": 0.023,
+            "iqr_us": 0.037,
+            "ci95_low_us": 22.534,
+            "ci95_high_us": 22.567,
+            "trial_medians_us": [
+              22.574,
+              22.555,
+              22.53,
+              22.53,
+              22.534,
+              22.595,
+              22.565,
+              22.561,
+              22.529,
+              22.531
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 266.2
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 84.99,
+          "cold_gbps": 111.0,
+          "cold_roofline_pct": 7.6,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 84.992,
+            "mean_us": 85.197,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 84.628,
+            "ci95_high_us": 85.765,
+            "trial_medians_us": [
+              84.992,
+              86.016,
+              84.992,
+              84.992,
+              84.992
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 302.2
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 47.1,
+          "cold_gbps": 200.3,
+          "cold_roofline_pct": 13.7,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 47.104,
+            "mean_us": 47.104,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 47.104,
+            "ci95_high_us": 47.104,
+            "trial_medians_us": [
+              47.104,
+              47.104,
+              47.104,
+              47.104,
+              47.104
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 32.79,
+          "graph_gbps": 287.8,
+          "graph_roofline_pct": 19.8,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 32.786,
+            "mean_us": 32.792,
+            "std_us": 0.026,
+            "iqr_us": 0.029,
+            "ci95_low_us": 32.773,
+            "ci95_high_us": 32.811,
+            "trial_medians_us": [
+              32.851,
+              32.803,
+              32.79,
+              32.779,
+              32.801,
+              32.811,
+              32.762,
+              32.781,
+              32.764,
+              32.78
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 269.2
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 59.39,
+          "cold_gbps": 565.0,
+          "cold_roofline_pct": 38.8,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 59.392,
+            "mean_us": 58.989,
+            "std_us": 0.552,
+            "iqr_us": 1.008,
+            "ci95_low_us": 58.303,
+            "ci95_high_us": 59.674,
+            "trial_medians_us": [
+              59.392,
+              59.392,
+              58.368,
+              58.4,
+              59.392
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 24.58,
+          "graph_gbps": 1365.0,
+          "graph_roofline_pct": 93.7,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 24.582,
+            "mean_us": 24.587,
+            "std_us": 0.015,
+            "iqr_us": 0.016,
+            "ci95_low_us": 24.576,
+            "ci95_high_us": 24.597,
+            "trial_medians_us": [
+              24.62,
+              24.59,
+              24.59,
+              24.57,
+              24.573,
+              24.602,
+              24.579,
+              24.58,
+              24.58,
+              24.584
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 292.6
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 44.03,
+          "cold_gbps": 214.3,
+          "cold_roofline_pct": 14.7,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 44.032,
+            "mean_us": 44.032,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 44.032,
+            "ci95_high_us": 44.032,
+            "trial_medians_us": [
+              44.032,
+              44.032,
+              44.032,
+              44.032,
+              44.032
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 24.48,
+          "graph_gbps": 385.5,
+          "graph_roofline_pct": 26.5,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 24.478,
+            "mean_us": 24.48,
+            "std_us": 0.034,
+            "iqr_us": 0.046,
+            "ci95_low_us": 24.456,
+            "ci95_high_us": 24.504,
+            "trial_medians_us": [
+              24.418,
+              24.47,
+              24.465,
+              24.455,
+              24.496,
+              24.525,
+              24.486,
+              24.458,
+              24.496,
+              24.53
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 393.1
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 1,
+      "sl": 65536,
+      "n_q_heads": 16,
+      "n_kv_heads": 2,
+      "head_dim": 256,
+      "gqa": 8,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 188,
+          "cold_us": 66.56,
+          "cold_gbps": 567.1,
+          "cold_roofline_pct": 38.9,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 66.56,
+            "mean_us": 66.765,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 66.196,
+            "ci95_high_us": 67.333,
+            "trial_medians_us": [
+              66.56,
+              66.56,
+              66.56,
+              67.584,
+              66.56
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 45.08,
+          "graph_gbps": 837.4,
+          "graph_roofline_pct": 57.5,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 45.079,
+            "mean_us": 45.086,
+            "std_us": 0.027,
+            "iqr_us": 0.044,
+            "ci95_low_us": 45.067,
+            "ci95_high_us": 45.106,
+            "trial_medians_us": [
+              45.133,
+              45.123,
+              45.073,
+              45.055,
+              45.086,
+              45.071,
+              45.1,
+              45.062,
+              45.06,
+              45.101
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 295.1
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 218.11,
+          "cold_gbps": 173.1,
+          "cold_roofline_pct": 11.9,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 218.112,
+            "mean_us": 218.317,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 217.748,
+            "ci95_high_us": 218.885,
+            "trial_medians_us": [
+              218.112,
+              218.112,
+              219.136,
+              218.112,
+              218.112
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 425.2
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 96.26,
+          "cold_gbps": 392.2,
+          "cold_roofline_pct": 26.9,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 96.256,
+            "mean_us": 96.256,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 96.256,
+            "ci95_high_us": 96.256,
+            "trial_medians_us": [
+              96.256,
+              96.256,
+              96.256,
+              96.256,
+              96.256
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 75.81,
+          "graph_gbps": 498.0,
+          "graph_roofline_pct": 34.2,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 75.808,
+            "mean_us": 75.811,
+            "std_us": 0.027,
+            "iqr_us": 0.043,
+            "ci95_low_us": 75.792,
+            "ci95_high_us": 75.831,
+            "trial_medians_us": [
+              75.848,
+              75.804,
+              75.824,
+              75.812,
+              75.79,
+              75.799,
+              75.861,
+              75.816,
+              75.778,
+              75.78
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 296.2
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 149.5,
+          "cold_gbps": 897.8,
+          "cold_roofline_pct": 61.6,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 149.504,
+            "mean_us": 149.299,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 148.731,
+            "ci95_high_us": 149.868,
+            "trial_medians_us": [
+              149.504,
+              149.504,
+              149.504,
+              148.48,
+              149.504
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 62.45,
+          "graph_gbps": 2149.3,
+          "graph_roofline_pct": 147.5,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 62.448,
+            "mean_us": 62.5,
+            "std_us": 0.181,
+            "iqr_us": 0.306,
+            "ci95_low_us": 62.371,
+            "ci95_high_us": 62.629,
+            "trial_medians_us": [
+              62.642,
+              62.794,
+              62.305,
+              62.547,
+              62.383,
+              62.429,
+              62.42,
+              62.467,
+              62.752,
+              62.26
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 388.6
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 77.82,
+          "cold_gbps": 485.1,
+          "cold_roofline_pct": 33.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 77.824,
+            "mean_us": 77.824,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 77.824,
+            "ci95_high_us": 77.824,
+            "trial_medians_us": [
+              77.824,
+              77.824,
+              77.824,
+              77.824,
+              77.824
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 39.27,
+          "graph_gbps": 961.2,
+          "graph_roofline_pct": 66.0,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 39.271,
+            "mean_us": 39.278,
+            "std_us": 0.122,
+            "iqr_us": 0.253,
+            "ci95_low_us": 39.191,
+            "ci95_high_us": 39.365,
+            "trial_medians_us": [
+              39.45,
+              39.346,
+              39.276,
+              39.267,
+              39.111,
+              39.146,
+              39.212,
+              39.404,
+              39.156,
+              39.414
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 420.1
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 1,
+      "sl": 131072,
+      "n_q_heads": 16,
+      "n_kv_heads": 2,
+      "head_dim": 256,
+      "gqa": 8,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 188,
+          "cold_us": 102.4,
+          "cold_gbps": 737.3,
+          "cold_roofline_pct": 50.6,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 102.4,
+            "mean_us": 102.189,
+            "std_us": 0.455,
+            "iqr_us": 0.528,
+            "ci95_low_us": 101.624,
+            "ci95_high_us": 102.753,
+            "trial_medians_us": [
+              101.376,
+              102.4,
+              102.4,
+              102.368,
+              102.4
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 67.66,
+          "graph_gbps": 1115.8,
+          "graph_roofline_pct": 76.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 67.662,
+            "mean_us": 67.691,
+            "std_us": 0.067,
+            "iqr_us": 0.102,
+            "ci95_low_us": 67.643,
+            "ci95_high_us": 67.739,
+            "trial_medians_us": [
+              67.656,
+              67.795,
+              67.809,
+              67.628,
+              67.669,
+              67.654,
+              67.695,
+              67.651,
+              67.732,
+              67.622
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 331.1
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 478.72,
+          "cold_gbps": 157.7,
+          "cold_roofline_pct": 10.8,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 478.72,
+            "mean_us": 479.232,
+            "std_us": 0.958,
+            "iqr_us": 1.792,
+            "ci95_low_us": 478.043,
+            "ci95_high_us": 480.421,
+            "trial_medians_us": [
+              480.256,
+              478.72,
+              478.208,
+              478.72,
+              480.256
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 589.2
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 154.62,
+          "cold_gbps": 488.3,
+          "cold_roofline_pct": 33.5,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 154.624,
+            "mean_us": 154.419,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 153.851,
+            "ci95_high_us": 154.988,
+            "trial_medians_us": [
+              154.624,
+              154.624,
+              154.624,
+              154.624,
+              153.6
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 133.18,
+          "graph_gbps": 566.9,
+          "graph_roofline_pct": 38.9,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 133.178,
+            "mean_us": 133.175,
+            "std_us": 0.031,
+            "iqr_us": 0.039,
+            "ci95_low_us": 133.153,
+            "ci95_high_us": 133.197,
+            "trial_medians_us": [
+              133.174,
+              133.219,
+              133.192,
+              133.167,
+              133.201,
+              133.127,
+              133.168,
+              133.182,
+              133.121,
+              133.194
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 332.2
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 259.07,
+          "cold_gbps": 1036.1,
+          "cold_roofline_pct": 71.1,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 259.072,
+            "mean_us": 258.662,
+            "std_us": 0.561,
+            "iqr_us": 1.024,
+            "ci95_low_us": 257.966,
+            "ci95_high_us": 259.359,
+            "trial_medians_us": [
+              259.072,
+              258.048,
+              259.072,
+              258.048,
+              259.072
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 196.8,
+          "graph_gbps": 1364.0,
+          "graph_roofline_pct": 93.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 196.798,
+            "mean_us": 196.815,
+            "std_us": 0.082,
+            "iqr_us": 0.13,
+            "ci95_low_us": 196.756,
+            "ci95_high_us": 196.874,
+            "trial_medians_us": [
+              196.872,
+              196.806,
+              196.803,
+              196.975,
+              196.753,
+              196.778,
+              196.914,
+              196.794,
+              196.706,
+              196.749
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 516.6
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 105.47,
+          "cold_gbps": 715.8,
+          "cold_roofline_pct": 49.1,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 105.472,
+            "mean_us": 105.069,
+            "std_us": 0.552,
+            "iqr_us": 1.008,
+            "ci95_low_us": 104.383,
+            "ci95_high_us": 105.754,
+            "trial_medians_us": [
+              104.48,
+              105.472,
+              104.448,
+              105.472,
+              105.472
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 55.38,
+          "graph_gbps": 1363.3,
+          "graph_roofline_pct": 93.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 55.38,
+            "mean_us": 55.374,
+            "std_us": 0.102,
+            "iqr_us": 0.067,
+            "ci95_low_us": 55.3,
+            "ci95_high_us": 55.447,
+            "trial_medians_us": [
+              55.622,
+              55.36,
+              55.393,
+              55.324,
+              55.38,
+              55.3,
+              55.38,
+              55.218,
+              55.379,
+              55.382
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 456.1
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 1,
+      "sl": 262144,
+      "n_q_heads": 16,
+      "n_kv_heads": 2,
+      "head_dim": 256,
+      "gqa": 8,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 188,
+          "cold_us": 171.01,
+          "cold_gbps": 883.0,
+          "cold_roofline_pct": 60.6,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 171.008,
+            "mean_us": 170.803,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 170.235,
+            "ci95_high_us": 171.372,
+            "trial_medians_us": [
+              171.008,
+              171.008,
+              169.984,
+              171.008,
+              171.008
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 125.67,
+          "graph_gbps": 1201.5,
+          "graph_roofline_pct": 82.5,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 125.667,
+            "mean_us": 125.667,
+            "std_us": 0.182,
+            "iqr_us": 0.223,
+            "ci95_low_us": 125.537,
+            "ci95_high_us": 125.797,
+            "trial_medians_us": [
+              125.756,
+              125.579,
+              125.745,
+              125.441,
+              125.684,
+              126.083,
+              125.538,
+              125.486,
+              125.649,
+              125.71
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 403.1
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 919.55,
+          "cold_gbps": 164.2,
+          "cold_roofline_pct": 11.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 919.552,
+            "mean_us": 919.45,
+            "std_us": 0.841,
+            "iqr_us": 1.28,
+            "ci95_low_us": 918.405,
+            "ci95_high_us": 920.494,
+            "trial_medians_us": [
+              920.064,
+              919.552,
+              920.064,
+              918.016,
+              919.552
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 917.2
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 275.46,
+          "cold_gbps": 548.2,
+          "cold_roofline_pct": 37.6,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 275.456,
+            "mean_us": 275.456,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 275.456,
+            "ci95_high_us": 275.456,
+            "trial_medians_us": [
+              275.456,
+              275.456,
+              275.456,
+              275.456,
+              275.456
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 256.27,
+          "graph_gbps": 589.2,
+          "graph_roofline_pct": 40.4,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 256.271,
+            "mean_us": 256.229,
+            "std_us": 0.12,
+            "iqr_us": 0.152,
+            "ci95_low_us": 256.143,
+            "ci95_high_us": 256.316,
+            "trial_medians_us": [
+              256.182,
+              256.271,
+              256.271,
+              256.328,
+              256.323,
+              256.346,
+              255.94,
+              256.143,
+              256.271,
+              256.218
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 404.2
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 433.15,
+          "cold_gbps": 1239.5,
+          "cold_roofline_pct": 85.1,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 433.152,
+            "mean_us": 432.947,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 432.379,
+            "ci95_high_us": 433.516,
+            "trial_medians_us": [
+              432.128,
+              433.152,
+              433.152,
+              433.152,
+              433.152
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 370.59,
+          "graph_gbps": 1448.7,
+          "graph_roofline_pct": 99.4,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 370.592,
+            "mean_us": 370.566,
+            "std_us": 0.089,
+            "iqr_us": 0.157,
+            "ci95_low_us": 370.502,
+            "ci95_high_us": 370.629,
+            "trial_medians_us": [
+              370.581,
+              370.603,
+              370.428,
+              370.484,
+              370.449,
+              370.65,
+              370.536,
+              370.627,
+              370.604,
+              370.694
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 772.6
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 178.18,
+          "cold_gbps": 847.4,
+          "cold_roofline_pct": 58.2,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 178.176,
+            "mean_us": 178.176,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 178.176,
+            "ci95_high_us": 178.176,
+            "trial_medians_us": [
+              178.176,
+              178.176,
+              178.176,
+              178.176,
+              178.176
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 120.75,
+          "graph_gbps": 1250.5,
+          "graph_roofline_pct": 85.8,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 120.747,
+            "mean_us": 120.754,
+            "std_us": 0.119,
+            "iqr_us": 0.162,
+            "ci95_low_us": 120.668,
+            "ci95_high_us": 120.839,
+            "trial_medians_us": [
+              120.835,
+              120.866,
+              120.703,
+              120.769,
+              120.724,
+              120.614,
+              120.973,
+              120.765,
+              120.729,
+              120.561
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 528.1
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 4,
+      "sl": 16384,
+      "n_q_heads": 16,
+      "n_kv_heads": 2,
+      "head_dim": 256,
+      "gqa": 8,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 65,
+          "cold_us": 68.61,
+          "cold_gbps": 550.2,
+          "cold_roofline_pct": 37.8,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 68.608,
+            "mean_us": 68.474,
+            "std_us": 0.283,
+            "iqr_us": 0.336,
+            "ci95_low_us": 68.122,
+            "ci95_high_us": 68.825,
+            "trial_medians_us": [
+              68.608,
+              68.608,
+              67.968,
+              68.576,
+              68.608
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 43.01,
+          "graph_gbps": 877.6,
+          "graph_roofline_pct": 60.2,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 43.012,
+            "mean_us": 43.015,
+            "std_us": 0.01,
+            "iqr_us": 0.012,
+            "ci95_low_us": 43.008,
+            "ci95_high_us": 43.022,
+            "trial_medians_us": [
+              43.037,
+              43.02,
+              43.02,
+              43.007,
+              43.012,
+              43.018,
+              43.009,
+              43.009,
+              43.011,
+              43.004
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 296.7
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 218.62,
+          "cold_gbps": 172.7,
+          "cold_roofline_pct": 11.8,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 218.624,
+            "mean_us": 218.522,
+            "std_us": 0.428,
+            "iqr_us": 0.768,
+            "ci95_low_us": 217.99,
+            "ci95_high_us": 219.053,
+            "trial_medians_us": [
+              218.624,
+              218.624,
+              219.136,
+              218.112,
+              218.112
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 428.6
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 75.78,
+          "cold_gbps": 498.2,
+          "cold_roofline_pct": 34.2,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 75.776,
+            "mean_us": 75.776,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 75.776,
+            "ci95_high_us": 75.776,
+            "trial_medians_us": [
+              75.776,
+              75.776,
+              75.776,
+              75.776,
+              75.776
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 53.78,
+          "graph_gbps": 701.9,
+          "graph_roofline_pct": 48.2,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 53.778,
+            "mean_us": 53.788,
+            "std_us": 0.119,
+            "iqr_us": 0.194,
+            "ci95_low_us": 53.702,
+            "ci95_high_us": 53.873,
+            "trial_medians_us": [
+              53.943,
+              53.765,
+              53.79,
+              53.899,
+              53.574,
+              53.924,
+              53.658,
+              53.853,
+              53.741,
+              53.729
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 298.6
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 145.41,
+          "cold_gbps": 923.0,
+          "cold_roofline_pct": 63.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 145.408,
+            "mean_us": 145.408,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 145.408,
+            "ci95_high_us": 145.408,
+            "trial_medians_us": [
+              145.408,
+              145.408,
+              145.408,
+              145.408,
+              145.408
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 66.08,
+          "graph_gbps": 2031.0,
+          "graph_roofline_pct": 139.4,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 66.084,
+            "mean_us": 66.122,
+            "std_us": 0.232,
+            "iqr_us": 0.314,
+            "ci95_low_us": 65.957,
+            "ci95_high_us": 66.288,
+            "trial_medians_us": [
+              66.51,
+              66.092,
+              66.079,
+              65.817,
+              66.063,
+              66.191,
+              66.089,
+              65.891,
+              65.979,
+              66.513
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 392.0
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 64.51,
+          "cold_gbps": 585.1,
+          "cold_roofline_pct": 40.2,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 64.512,
+            "mean_us": 64.512,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 64.512,
+            "ci95_high_us": 64.512,
+            "trial_medians_us": [
+              64.512,
+              64.512,
+              64.512,
+              64.512,
+              64.512
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 26.56,
+          "graph_gbps": 1421.2,
+          "graph_roofline_pct": 97.5,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 26.561,
+            "mean_us": 26.56,
+            "std_us": 0.072,
+            "iqr_us": 0.087,
+            "ci95_low_us": 26.508,
+            "ci95_high_us": 26.611,
+            "trial_medians_us": [
+              26.628,
+              26.62,
+              26.577,
+              26.623,
+              26.545,
+              26.545,
+              26.543,
+              26.508,
+              26.612,
+              26.393
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 420.2
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 4,
+      "sl": 65536,
+      "n_q_heads": 16,
+      "n_kv_heads": 2,
+      "head_dim": 256,
+      "gqa": 8,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 94,
+          "cold_us": 168.96,
+          "cold_gbps": 893.7,
+          "cold_roofline_pct": 61.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 168.96,
+            "mean_us": 169.35,
+            "std_us": 0.549,
+            "iqr_us": 1.008,
+            "ci95_low_us": 168.668,
+            "ci95_high_us": 170.032,
+            "trial_medians_us": [
+              168.96,
+              168.928,
+              169.952,
+              168.96,
+              169.952
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 125.45,
+          "graph_gbps": 1203.6,
+          "graph_roofline_pct": 82.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 125.452,
+            "mean_us": 125.475,
+            "std_us": 0.177,
+            "iqr_us": 0.234,
+            "ci95_low_us": 125.348,
+            "ci95_high_us": 125.602,
+            "trial_medians_us": [
+              125.517,
+              125.409,
+              125.494,
+              125.358,
+              125.72,
+              125.359,
+              125.281,
+              125.279,
+              125.524,
+              125.807
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 406.6
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 925.7,
+          "cold_gbps": 163.1,
+          "cold_roofline_pct": 11.2,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 925.696,
+            "mean_us": 925.798,
+            "std_us": 0.668,
+            "iqr_us": 1.28,
+            "ci95_low_us": 924.97,
+            "ci95_high_us": 926.627,
+            "trial_medians_us": [
+              926.72,
+              925.184,
+              926.208,
+              925.696,
+              925.184
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 920.6
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 204.8,
+          "cold_gbps": 737.3,
+          "cold_roofline_pct": 50.6,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 204.8,
+            "mean_us": 204.39,
+            "std_us": 0.561,
+            "iqr_us": 1.024,
+            "ci95_low_us": 203.694,
+            "ci95_high_us": 205.087,
+            "trial_medians_us": [
+              203.776,
+              203.776,
+              204.8,
+              204.8,
+              204.8
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 178.81,
+          "graph_gbps": 844.5,
+          "graph_roofline_pct": 58.0,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 178.806,
+            "mean_us": 178.773,
+            "std_us": 0.178,
+            "iqr_us": 0.33,
+            "ci95_low_us": 178.645,
+            "ci95_high_us": 178.9,
+            "trial_medians_us": [
+              178.964,
+              178.643,
+              178.871,
+              178.742,
+              178.65,
+              178.938,
+              178.519,
+              178.974,
+              178.897,
+              178.531
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 406.6
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 432.13,
+          "cold_gbps": 1242.4,
+          "cold_roofline_pct": 85.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 432.128,
+            "mean_us": 431.923,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 431.355,
+            "ci95_high_us": 432.492,
+            "trial_medians_us": [
+              432.128,
+              432.128,
+              431.104,
+              432.128,
+              432.128
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 370.49,
+          "graph_gbps": 1449.1,
+          "graph_roofline_pct": 99.4,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 370.493,
+            "mean_us": 370.484,
+            "std_us": 0.079,
+            "iqr_us": 0.075,
+            "ci95_low_us": 370.428,
+            "ci95_high_us": 370.54,
+            "trial_medians_us": [
+              370.493,
+              370.445,
+              370.339,
+              370.492,
+              370.641,
+              370.463,
+              370.419,
+              370.506,
+              370.537,
+              370.504
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 776.0
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 169.98,
+          "cold_gbps": 888.3,
+          "cold_roofline_pct": 61.0,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 169.984,
+            "mean_us": 169.984,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 169.984,
+            "ci95_high_us": 169.984,
+            "trial_medians_us": [
+              169.984,
+              169.984,
+              169.984,
+              169.984,
+              169.984
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 106.0,
+          "graph_gbps": 1424.4,
+          "graph_roofline_pct": 97.8,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 106.004,
+            "mean_us": 106.002,
+            "std_us": 0.278,
+            "iqr_us": 0.458,
+            "ci95_low_us": 105.804,
+            "ci95_high_us": 106.201,
+            "trial_medians_us": [
+              105.86,
+              105.888,
+              106.121,
+              106.438,
+              105.589,
+              106.198,
+              106.183,
+              105.779,
+              105.697,
+              106.269
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 528.2
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 4,
+      "sl": 131072,
+      "n_q_heads": 16,
+      "n_kv_heads": 2,
+      "head_dim": 256,
+      "gqa": 8,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 94,
+          "cold_us": 291.84,
+          "cold_gbps": 1034.8,
+          "cold_roofline_pct": 71.0,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 291.84,
+            "mean_us": 292.038,
+            "std_us": 0.462,
+            "iqr_us": 0.528,
+            "ci95_low_us": 291.465,
+            "ci95_high_us": 292.612,
+            "trial_medians_us": [
+              291.84,
+              291.84,
+              291.84,
+              292.864,
+              291.808
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 231.77,
+          "graph_gbps": 1302.9,
+          "graph_roofline_pct": 89.4,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 231.774,
+            "mean_us": 231.78,
+            "std_us": 0.193,
+            "iqr_us": 0.401,
+            "ci95_low_us": 231.642,
+            "ci95_high_us": 231.918,
+            "trial_medians_us": [
+              232.074,
+              231.736,
+              231.558,
+              231.647,
+              231.603,
+              231.992,
+              231.831,
+              231.548,
+              231.813,
+              231.996
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 550.6
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 1764.35,
+          "cold_gbps": 171.2,
+          "cold_roofline_pct": 11.7,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 1764.352,
+            "mean_us": 1763.942,
+            "std_us": 0.561,
+            "iqr_us": 1.024,
+            "ci95_low_us": 1763.246,
+            "ci95_high_us": 1764.639,
+            "trial_medians_us": [
+              1763.328,
+              1764.352,
+              1763.328,
+              1764.352,
+              1764.352
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 1576.6
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 363.52,
+          "cold_gbps": 830.7,
+          "cold_roofline_pct": 57.0,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 363.52,
+            "mean_us": 363.93,
+            "std_us": 0.561,
+            "iqr_us": 1.024,
+            "ci95_low_us": 363.233,
+            "ci95_high_us": 364.626,
+            "trial_medians_us": [
+              363.52,
+              364.544,
+              363.52,
+              363.52,
+              364.544
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 338.75,
+          "graph_gbps": 891.5,
+          "graph_roofline_pct": 61.2,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 338.748,
+            "mean_us": 338.676,
+            "std_us": 0.347,
+            "iqr_us": 0.35,
+            "ci95_low_us": 338.428,
+            "ci95_high_us": 338.924,
+            "trial_medians_us": [
+              338.742,
+              338.728,
+              338.888,
+              338.639,
+              338.754,
+              339.093,
+              338.796,
+              338.941,
+              338.287,
+              337.893
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 550.6
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 780.29,
+          "cold_gbps": 1376.1,
+          "cold_roofline_pct": 94.4,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 780.288,
+            "mean_us": 780.083,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 779.515,
+            "ci95_high_us": 780.652,
+            "trial_medians_us": [
+              779.264,
+              780.288,
+              780.288,
+              780.288,
+              780.288
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 719.67,
+          "graph_gbps": 1492.0,
+          "graph_roofline_pct": 102.4,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 719.669,
+            "mean_us": 719.737,
+            "std_us": 0.143,
+            "iqr_us": 0.217,
+            "ci95_low_us": 719.635,
+            "ci95_high_us": 719.839,
+            "trial_medians_us": [
+              719.626,
+              720.013,
+              719.692,
+              719.574,
+              719.64,
+              719.646,
+              719.843,
+              719.634,
+              719.834,
+              719.868
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 1288.0
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 277.5,
+          "cold_gbps": 1088.2,
+          "cold_roofline_pct": 74.7,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 277.504,
+            "mean_us": 277.504,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 277.504,
+            "ci95_high_us": 277.504,
+            "trial_medians_us": [
+              277.504,
+              277.504,
+              277.504,
+              277.504,
+              277.504
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 214.43,
+          "graph_gbps": 1408.4,
+          "graph_roofline_pct": 96.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 214.428,
+            "mean_us": 214.434,
+            "std_us": 0.18,
+            "iqr_us": 0.282,
+            "ci95_low_us": 214.305,
+            "ci95_high_us": 214.563,
+            "trial_medians_us": [
+              214.429,
+              214.428,
+              214.248,
+              214.1,
+              214.588,
+              214.616,
+              214.702,
+              214.385,
+              214.335,
+              214.511
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 672.2
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 4,
+      "sl": 262144,
+      "n_q_heads": 16,
+      "n_kv_heads": 2,
+      "head_dim": 256,
+      "gqa": 8,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 94,
+          "cold_us": 497.66,
+          "cold_gbps": 1213.6,
+          "cold_roofline_pct": 83.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 497.664,
+            "mean_us": 498.074,
+            "std_us": 0.561,
+            "iqr_us": 1.024,
+            "ci95_low_us": 497.377,
+            "ci95_high_us": 498.77,
+            "trial_medians_us": [
+              497.664,
+              497.664,
+              498.688,
+              498.688,
+              497.664
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 437.01,
+          "graph_gbps": 1382.1,
+          "graph_roofline_pct": 94.8,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 437.007,
+            "mean_us": 436.987,
+            "std_us": 0.215,
+            "iqr_us": 0.417,
+            "ci95_low_us": 436.834,
+            "ci95_high_us": 437.141,
+            "trial_medians_us": [
+              436.813,
+              436.646,
+              437.247,
+              437.068,
+              437.184,
+              437.012,
+              436.987,
+              437.233,
+              436.68,
+              437.002
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 838.6
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 3425.28,
+          "cold_gbps": 176.3,
+          "cold_roofline_pct": 12.1,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 3425.28,
+            "mean_us": 3424.915,
+            "std_us": 0.806,
+            "iqr_us": 1.424,
+            "ci95_low_us": 3423.915,
+            "ci95_high_us": 3425.915,
+            "trial_medians_us": [
+              3425.792,
+              3423.744,
+              3424.48,
+              3425.28,
+              3425.28
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 2888.6
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 678.91,
+          "cold_gbps": 889.6,
+          "cold_roofline_pct": 61.1,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 678.912,
+            "mean_us": 678.912,
+            "std_us": 1.024,
+            "iqr_us": 2.048,
+            "ci95_low_us": 677.641,
+            "ci95_high_us": 680.183,
+            "trial_medians_us": [
+              677.888,
+              679.936,
+              677.888,
+              679.936,
+              678.912
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 653.55,
+          "graph_gbps": 924.2,
+          "graph_roofline_pct": 63.4,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 653.548,
+            "mean_us": 653.685,
+            "std_us": 0.503,
+            "iqr_us": 0.575,
+            "ci95_low_us": 653.325,
+            "ci95_high_us": 654.045,
+            "trial_medians_us": [
+              654.956,
+              653.562,
+              653.415,
+              653.328,
+              653.889,
+              653.932,
+              653.251,
+              653.534,
+              653.315,
+              653.67
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 838.6
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 1477.63,
+          "cold_gbps": 1453.3,
+          "cold_roofline_pct": 99.7,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 1477.632,
+            "mean_us": 1477.427,
+            "std_us": 0.857,
+            "iqr_us": 1.536,
+            "ci95_low_us": 1476.364,
+            "ci95_high_us": 1478.491,
+            "trial_medians_us": [
+              1477.632,
+              1476.608,
+              1478.656,
+              1477.632,
+              1476.608
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 1416.61,
+          "graph_gbps": 1515.9,
+          "graph_roofline_pct": 104.0,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 1416.61,
+            "mean_us": 1416.624,
+            "std_us": 0.07,
+            "iqr_us": 0.099,
+            "ci95_low_us": 1416.574,
+            "ci95_high_us": 1416.673,
+            "trial_medians_us": [
+              1416.721,
+              1416.651,
+              1416.623,
+              1416.743,
+              1416.533,
+              1416.584,
+              1416.597,
+              1416.655,
+              1416.581,
+              1416.548
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 2312.0
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 475.14,
+          "cold_gbps": 1271.2,
+          "cold_roofline_pct": 87.2,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 475.136,
+            "mean_us": 475.136,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 475.136,
+            "ci95_high_us": 475.136,
+            "trial_medians_us": [
+              475.136,
+              475.136,
+              475.136,
+              475.136,
+              475.136
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 411.99,
+          "graph_gbps": 1466.0,
+          "graph_roofline_pct": 100.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 411.989,
+            "mean_us": 412.06,
+            "std_us": 0.233,
+            "iqr_us": 0.265,
+            "ci95_low_us": 411.894,
+            "ci95_high_us": 412.227,
+            "trial_medians_us": [
+              412.081,
+              411.852,
+              411.939,
+              412.38,
+              411.965,
+              412.115,
+              412.012,
+              412.529,
+              411.772,
+              411.958
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 960.2
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 16,
+      "sl": 16384,
+      "n_q_heads": 16,
+      "n_kv_heads": 2,
+      "head_dim": 256,
+      "gqa": 8,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 23,
+          "cold_us": 165.89,
+          "cold_gbps": 910.2,
+          "cold_roofline_pct": 62.5,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 165.888,
+            "mean_us": 166.093,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 165.524,
+            "ci95_high_us": 166.661,
+            "trial_medians_us": [
+              165.888,
+              166.912,
+              165.888,
+              165.888,
+              165.888
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 121.24,
+          "graph_gbps": 1245.4,
+          "graph_roofline_pct": 85.5,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 121.238,
+            "mean_us": 121.273,
+            "std_us": 0.156,
+            "iqr_us": 0.131,
+            "ci95_low_us": 121.162,
+            "ci95_high_us": 121.385,
+            "trial_medians_us": [
+              121.238,
+              121.238,
+              121.195,
+              121.237,
+              121.297,
+              121.06,
+              121.647,
+              121.168,
+              121.387,
+              121.266
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 408.3
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 925.7,
+          "cold_gbps": 163.1,
+          "cold_roofline_pct": 11.2,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 925.696,
+            "mean_us": 925.594,
+            "std_us": 1.049,
+            "iqr_us": 1.792,
+            "ci95_low_us": 924.291,
+            "ci95_high_us": 926.896,
+            "trial_medians_us": [
+              924.672,
+              927.232,
+              925.696,
+              925.696,
+              924.672
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 928.1
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 214.02,
+          "cold_gbps": 705.5,
+          "cold_roofline_pct": 48.4,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 214.016,
+            "mean_us": 214.426,
+            "std_us": 0.561,
+            "iqr_us": 1.024,
+            "ci95_low_us": 213.729,
+            "ci95_high_us": 215.122,
+            "trial_medians_us": [
+              214.016,
+              215.04,
+              215.04,
+              214.016,
+              214.016
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 190.24,
+          "graph_gbps": 793.7,
+          "graph_roofline_pct": 54.5,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 190.241,
+            "mean_us": 190.251,
+            "std_us": 0.071,
+            "iqr_us": 0.129,
+            "ci95_low_us": 190.2,
+            "ci95_high_us": 190.302,
+            "trial_medians_us": [
+              190.318,
+              190.167,
+              190.252,
+              190.319,
+              190.235,
+              190.196,
+              190.241,
+              190.384,
+              190.242,
+              190.159
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 408.1
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 428.03,
+          "cold_gbps": 1254.3,
+          "cold_roofline_pct": 86.1,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 428.032,
+            "mean_us": 428.237,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 427.668,
+            "ci95_high_us": 428.805,
+            "trial_medians_us": [
+              428.032,
+              429.056,
+              428.032,
+              428.032,
+              428.032
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 367.88,
+          "graph_gbps": 1459.4,
+          "graph_roofline_pct": 100.2,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 367.88,
+            "mean_us": 367.902,
+            "std_us": 0.138,
+            "iqr_us": 0.194,
+            "ci95_low_us": 367.803,
+            "ci95_high_us": 368.0,
+            "trial_medians_us": [
+              367.853,
+              367.789,
+              368.008,
+              367.635,
+              367.884,
+              368.076,
+              367.957,
+              368.091,
+              367.845,
+              367.876
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 781.8
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 168.96,
+          "cold_gbps": 893.7,
+          "cold_roofline_pct": 61.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 168.96,
+            "mean_us": 168.96,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 168.96,
+            "ci95_high_us": 168.96,
+            "trial_medians_us": [
+              168.96,
+              168.96,
+              168.96,
+              168.96,
+              168.96
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 102.69,
+          "graph_gbps": 1470.4,
+          "graph_roofline_pct": 100.9,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 102.687,
+            "mean_us": 102.74,
+            "std_us": 0.111,
+            "iqr_us": 0.143,
+            "ci95_low_us": 102.66,
+            "ci95_high_us": 102.82,
+            "trial_medians_us": [
+              102.703,
+              102.854,
+              102.739,
+              102.796,
+              102.643,
+              102.668,
+              102.668,
+              102.67,
+              102.993,
+              102.666
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 528.5
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 16,
+      "sl": 65536,
+      "n_q_heads": 16,
+      "n_kv_heads": 2,
+      "head_dim": 256,
+      "gqa": 8,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 23,
+          "cold_us": 493.54,
+          "cold_gbps": 1223.8,
+          "cold_roofline_pct": 84.0,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 493.536,
+            "mean_us": 493.139,
+            "std_us": 0.543,
+            "iqr_us": 0.992,
+            "ci95_low_us": 492.465,
+            "ci95_high_us": 493.814,
+            "trial_medians_us": [
+              492.544,
+              493.536,
+              493.536,
+              493.536,
+              492.544
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 429.54,
+          "graph_gbps": 1406.1,
+          "graph_roofline_pct": 96.5,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 429.537,
+            "mean_us": 429.523,
+            "std_us": 0.258,
+            "iqr_us": 0.447,
+            "ci95_low_us": 429.338,
+            "ci95_high_us": 429.708,
+            "trial_medians_us": [
+              429.804,
+              429.197,
+              429.676,
+              429.545,
+              429.197,
+              429.605,
+              429.416,
+              429.283,
+              429.529,
+              429.98
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 840.3
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 3430.4,
+          "cold_gbps": 176.1,
+          "cold_roofline_pct": 12.1,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 3430.4,
+            "mean_us": 3430.912,
+            "std_us": 1.493,
+            "iqr_us": 2.304,
+            "ci95_low_us": 3429.059,
+            "ci95_high_us": 3432.765,
+            "trial_medians_us": [
+              3430.912,
+              3429.888,
+              3430.4,
+              3433.472,
+              3429.888
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 2896.1
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 719.87,
+          "cold_gbps": 839.0,
+          "cold_roofline_pct": 57.6,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 719.872,
+            "mean_us": 719.872,
+            "std_us": 0.724,
+            "iqr_us": 1.024,
+            "ci95_low_us": 718.973,
+            "ci95_high_us": 720.771,
+            "trial_medians_us": [
+              718.848,
+              719.872,
+              720.896,
+              719.872,
+              719.872
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 695.68,
+          "graph_gbps": 868.2,
+          "graph_roofline_pct": 59.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 695.685,
+            "mean_us": 695.62,
+            "std_us": 0.511,
+            "iqr_us": 0.666,
+            "ci95_low_us": 695.254,
+            "ci95_high_us": 695.986,
+            "trial_medians_us": [
+              695.61,
+              695.095,
+              695.847,
+              696.116,
+              695.734,
+              695.469,
+              695.637,
+              696.181,
+              696.017,
+              694.493
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 840.1
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 1476.61,
+          "cold_gbps": 1454.3,
+          "cold_roofline_pct": 99.8,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 1476.608,
+            "mean_us": 1476.608,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 1476.608,
+            "ci95_high_us": 1476.608,
+            "trial_medians_us": [
+              1476.608,
+              1476.608,
+              1476.608,
+              1476.608,
+              1476.608
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 1416.83,
+          "graph_gbps": 1515.7,
+          "graph_roofline_pct": 104.0,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 1416.829,
+            "mean_us": 1416.853,
+            "std_us": 0.147,
+            "iqr_us": 0.292,
+            "ci95_low_us": 1416.748,
+            "ci95_high_us": 1416.958,
+            "trial_medians_us": [
+              1417.023,
+              1416.996,
+              1416.655,
+              1416.7,
+              1416.778,
+              1417.015,
+              1416.717,
+              1416.762,
+              1416.88,
+              1417.001
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 2317.8
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 477.18,
+          "cold_gbps": 1265.7,
+          "cold_roofline_pct": 86.9,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 477.184,
+            "mean_us": 477.184,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 477.184,
+            "ci95_high_us": 477.184,
+            "trial_medians_us": [
+              477.184,
+              477.184,
+              477.184,
+              477.184,
+              477.184
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 414.53,
+          "graph_gbps": 1457.0,
+          "graph_roofline_pct": 100.0,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 414.533,
+            "mean_us": 414.509,
+            "std_us": 0.211,
+            "iqr_us": 0.187,
+            "ci95_low_us": 414.358,
+            "ci95_high_us": 414.66,
+            "trial_medians_us": [
+              414.514,
+              414.439,
+              414.594,
+              414.482,
+              414.737,
+              414.625,
+              414.465,
+              414.706,
+              414.552,
+              413.98
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 960.5
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 16,
+      "sl": 131072,
+      "n_q_heads": 16,
+      "n_kv_heads": 2,
+      "head_dim": 256,
+      "gqa": 8,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 23,
+          "cold_us": 899.07,
+          "cold_gbps": 1343.6,
+          "cold_roofline_pct": 92.2,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 899.072,
+            "mean_us": 899.264,
+            "std_us": 0.851,
+            "iqr_us": 1.536,
+            "ci95_low_us": 898.207,
+            "ci95_high_us": 900.321,
+            "trial_medians_us": [
+              900.096,
+              898.048,
+              899.072,
+              899.04,
+              900.064
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 839.53,
+          "graph_gbps": 1438.8,
+          "graph_roofline_pct": 98.7,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 839.533,
+            "mean_us": 839.466,
+            "std_us": 0.275,
+            "iqr_us": 0.472,
+            "ci95_low_us": 839.269,
+            "ci95_high_us": 839.663,
+            "trial_medians_us": [
+              839.869,
+              839.235,
+              839.613,
+              839.239,
+              839.629,
+              839.74,
+              839.454,
+              839.098,
+              839.659,
+              839.121
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 1416.4
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 6781.95,
+          "cold_gbps": 178.1,
+          "cold_roofline_pct": 12.2,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 6781.952,
+            "mean_us": 6786.253,
+            "std_us": 9.691,
+            "iqr_us": 15.36,
+            "ci95_low_us": 6774.221,
+            "ci95_high_us": 6798.284,
+            "trial_medians_us": [
+              6802.432,
+              6777.856,
+              6781.44,
+              6787.584,
+              6781.952
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 5520.1
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 1396.74,
+          "cold_gbps": 864.8,
+          "cold_roofline_pct": 59.4,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 1396.736,
+            "mean_us": 1396.326,
+            "std_us": 0.561,
+            "iqr_us": 1.024,
+            "ci95_low_us": 1395.63,
+            "ci95_high_us": 1397.023,
+            "trial_medians_us": [
+              1396.736,
+              1395.712,
+              1396.736,
+              1395.712,
+              1396.736
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 1370.91,
+          "graph_gbps": 881.1,
+          "graph_roofline_pct": 60.5,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 1370.911,
+            "mean_us": 1370.983,
+            "std_us": 0.347,
+            "iqr_us": 0.533,
+            "ci95_low_us": 1370.735,
+            "ci95_high_us": 1371.232,
+            "trial_medians_us": [
+              1371.611,
+              1370.457,
+              1370.947,
+              1370.794,
+              1370.76,
+              1370.997,
+              1370.734,
+              1370.876,
+              1371.245,
+              1371.412
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 1416.1
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 2877.44,
+          "cold_gbps": 1492.6,
+          "cold_roofline_pct": 102.4,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 2877.44,
+            "mean_us": 2877.645,
+            "std_us": 0.857,
+            "iqr_us": 1.536,
+            "ci95_low_us": 2876.581,
+            "ci95_high_us": 2878.708,
+            "trial_medians_us": [
+              2877.44,
+              2878.464,
+              2877.44,
+              2878.464,
+              2876.416
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 2813.74,
+          "graph_gbps": 1526.4,
+          "graph_roofline_pct": 104.8,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 2813.737,
+            "mean_us": 2813.653,
+            "std_us": 0.362,
+            "iqr_us": 0.489,
+            "ci95_low_us": 2813.394,
+            "ci95_high_us": 2813.912,
+            "trial_medians_us": [
+              2813.735,
+              2813.739,
+              2814.145,
+              2813.943,
+              2813.794,
+              2813.398,
+              2813.438,
+              2813.576,
+              2812.856,
+              2813.907
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 4365.9
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 879.58,
+          "cold_gbps": 1373.3,
+          "cold_roofline_pct": 94.2,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 879.584,
+            "mean_us": 879.2,
+            "std_us": 0.555,
+            "iqr_us": 1.024,
+            "ci95_low_us": 878.511,
+            "ci95_high_us": 879.889,
+            "trial_medians_us": [
+              879.584,
+              879.616,
+              878.592,
+              878.592,
+              879.616
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 816.1,
+          "graph_gbps": 1480.2,
+          "graph_roofline_pct": 101.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 816.102,
+            "mean_us": 816.101,
+            "std_us": 0.504,
+            "iqr_us": 0.524,
+            "ci95_low_us": 815.74,
+            "ci95_high_us": 816.462,
+            "trial_medians_us": [
+              816.294,
+              816.542,
+              816.182,
+              815.967,
+              815.953,
+              816.125,
+              815.471,
+              815.306,
+              817.091,
+              816.08
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 1536.6
+        }
+      }
+    },
+    {
+      "kind": "dense",
+      "bsz": 16,
+      "sl": 262144,
+      "n_q_heads": 16,
+      "n_kv_heads": 2,
+      "head_dim": 256,
+      "gqa": 8,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "splits": 23,
+          "cold_us": 1695.74,
+          "cold_gbps": 1424.7,
+          "cold_roofline_pct": 97.8,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 1695.744,
+            "mean_us": 1696.147,
+            "std_us": 0.567,
+            "iqr_us": 1.04,
+            "ci95_low_us": 1695.443,
+            "ci95_high_us": 1696.851,
+            "trial_medians_us": [
+              1695.744,
+              1695.744,
+              1696.768,
+              1696.768,
+              1695.712
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 1637.34,
+          "graph_gbps": 1475.5,
+          "graph_roofline_pct": 101.3,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 1637.34,
+            "mean_us": 1637.207,
+            "std_us": 0.432,
+            "iqr_us": 0.545,
+            "ci95_low_us": 1636.898,
+            "ci95_high_us": 1637.515,
+            "trial_medians_us": [
+              1637.383,
+              1636.355,
+              1637.341,
+              1637.338,
+              1637.411,
+              1637.308,
+              1636.604,
+              1637.572,
+              1637.75,
+              1637.007
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 2568.4
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 13412.35,
+          "cold_gbps": 180.1,
+          "cold_roofline_pct": 12.4,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 13412.352,
+            "mean_us": 13407.536,
+            "std_us": 21.911,
+            "iqr_us": 42.76,
+            "ci95_low_us": 13380.334,
+            "ci95_high_us": 13434.738,
+            "trial_medians_us": [
+              13412.352,
+              13422.592,
+              13387.248,
+              13432.832,
+              13382.656
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 10768.2
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 2740.22,
+          "cold_gbps": 881.7,
+          "cold_roofline_pct": 60.5,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 2740.224,
+            "mean_us": 2740.429,
+            "std_us": 1.683,
+            "iqr_us": 2.56,
+            "ci95_low_us": 2738.34,
+            "ci95_high_us": 2742.518,
+            "trial_medians_us": [
+              2743.296,
+              2740.224,
+              2740.224,
+              2739.2,
+              2739.2
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 2716.47,
+          "graph_gbps": 889.4,
+          "graph_roofline_pct": 61.0,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 2716.468,
+            "mean_us": 2716.371,
+            "std_us": 0.495,
+            "iqr_us": 0.906,
+            "ci95_low_us": 2716.017,
+            "ci95_high_us": 2716.725,
+            "trial_medians_us": [
+              2715.833,
+              2716.6,
+              2717.139,
+              2715.659,
+              2715.777,
+              2716.877,
+              2716.365,
+              2716.212,
+              2716.674,
+              2716.57
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 2568.1
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 5664.77,
+          "cold_gbps": 1516.4,
+          "cold_roofline_pct": 104.1,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 5664.768,
+            "mean_us": 5664.775,
+            "std_us": 0.724,
+            "iqr_us": 1.04,
+            "ci95_low_us": 5663.875,
+            "ci95_high_us": 5665.674,
+            "trial_medians_us": [
+              5664.768,
+              5665.792,
+              5664.8,
+              5664.768,
+              5663.744
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 5600.35,
+          "graph_gbps": 1533.8,
+          "graph_roofline_pct": 105.3,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 5600.353,
+            "mean_us": 5600.321,
+            "std_us": 0.346,
+            "iqr_us": 0.527,
+            "ci95_low_us": 5600.074,
+            "ci95_high_us": 5600.569,
+            "trial_medians_us": [
+              5600.707,
+              5600.284,
+              5600.545,
+              5599.876,
+              5600.775,
+              5600.507,
+              5600.341,
+              5600.12,
+              5599.694,
+              5600.366
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 8461.9
+        },
+        "flashinfer_xqa_nvfp4": {
+          "status": "ok",
+          "flashinfer_version": "0.7.7",
+          "cold_us": 1679.36,
+          "cold_gbps": 1438.6,
+          "cold_roofline_pct": 98.7,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 1679.36,
+            "mean_us": 1678.95,
+            "std_us": 0.916,
+            "iqr_us": 1.024,
+            "ci95_low_us": 1677.813,
+            "ci95_high_us": 1680.087,
+            "trial_medians_us": [
+              1679.36,
+              1679.36,
+              1679.36,
+              1679.36,
+              1677.312
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 1615.54,
+          "graph_gbps": 1495.4,
+          "graph_roofline_pct": 102.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 1615.536,
+            "mean_us": 1615.615,
+            "std_us": 0.461,
+            "iqr_us": 0.512,
+            "ci95_low_us": 1615.285,
+            "ci95_high_us": 1615.945,
+            "trial_medians_us": [
+              1615.928,
+              1616.545,
+              1615.51,
+              1615.327,
+              1615.67,
+              1615.919,
+              1615.475,
+              1614.772,
+              1615.561,
+              1615.437
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 2688.7
+        }
+      }
+    },
+    {
+      "kind": "qsa_sparse",
+      "bsz": 1,
+      "sl": 65536,
+      "k_pad": 2080,
+      "k_valid": 2048,
+      "n_q_heads": 16,
+      "n_kv_heads": 2,
+      "head_dim": 256,
+      "gqa": 8,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "cold_us": 19.46,
+          "cold_gbps": 60.6,
+          "cold_roofline_pct": 4.2,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 19.456,
+            "mean_us": 19.258,
+            "std_us": 0.611,
+            "iqr_us": 1.168,
+            "ci95_low_us": 18.499,
+            "ci95_high_us": 20.016,
+            "trial_medians_us": [
+              19.744,
+              19.456,
+              18.816,
+              19.84,
+              18.432
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 12.29,
+          "graph_gbps": 96.0,
+          "graph_roofline_pct": 6.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 12.293,
+            "mean_us": 12.292,
+            "std_us": 0.022,
+            "iqr_us": 0.026,
+            "ci95_low_us": 12.277,
+            "ci95_high_us": 12.308,
+            "trial_medians_us": [
+              12.302,
+              12.26,
+              12.287,
+              12.291,
+              12.296,
+              12.289,
+              12.296,
+              12.258,
+              12.319,
+              12.328
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 292.5
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 149.5,
+          "cold_gbps": 7.9,
+          "cold_roofline_pct": 0.5,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 149.504,
+            "mean_us": 149.811,
+            "std_us": 0.458,
+            "iqr_us": 0.768,
+            "ci95_low_us": 149.243,
+            "ci95_high_us": 150.38,
+            "trial_medians_us": [
+              150.528,
+              149.504,
+              149.504,
+              150.016,
+              149.504
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 424.1
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 22.53,
+          "cold_gbps": 52.4,
+          "cold_roofline_pct": 3.6,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 22.528,
+            "mean_us": 22.528,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 22.528,
+            "ci95_high_us": 22.528,
+            "trial_medians_us": [
+              22.528,
+              22.528,
+              22.528,
+              22.528,
+              22.528
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 12.3,
+          "graph_gbps": 95.9,
+          "graph_roofline_pct": 6.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 12.298,
+            "mean_us": 12.305,
+            "std_us": 0.023,
+            "iqr_us": 0.01,
+            "ci95_low_us": 12.288,
+            "ci95_high_us": 12.321,
+            "trial_medians_us": [
+              12.369,
+              12.298,
+              12.302,
+              12.311,
+              12.296,
+              12.291,
+              12.292,
+              12.299,
+              12.295,
+              12.297
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 296.1
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 24.58,
+          "cold_gbps": 170.7,
+          "cold_roofline_pct": 11.7,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 24.576,
+            "mean_us": 24.986,
+            "std_us": 0.561,
+            "iqr_us": 1.024,
+            "ci95_low_us": 24.289,
+            "ci95_high_us": 25.682,
+            "trial_medians_us": [
+              24.576,
+              24.576,
+              25.6,
+              24.576,
+              25.6
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 12.3,
+          "graph_gbps": 341.1,
+          "graph_roofline_pct": 23.4,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 12.296,
+            "mean_us": 12.297,
+            "std_us": 0.02,
+            "iqr_us": 0.013,
+            "ci95_low_us": 12.283,
+            "ci95_high_us": 12.311,
+            "trial_medians_us": [
+              12.344,
+              12.274,
+              12.301,
+              12.3,
+              12.296,
+              12.292,
+              12.297,
+              12.296,
+              12.291,
+              12.273
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 424.1
+        }
+      }
+    },
+    {
+      "kind": "qsa_sparse",
+      "bsz": 1,
+      "sl": 131072,
+      "k_pad": 2080,
+      "k_valid": 2048,
+      "n_q_heads": 16,
+      "n_kv_heads": 2,
+      "head_dim": 256,
+      "gqa": 8,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "cold_us": 20.48,
+          "cold_gbps": 57.6,
+          "cold_roofline_pct": 4.0,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 20.48,
+            "mean_us": 20.48,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 20.48,
+            "ci95_high_us": 20.48,
+            "trial_medians_us": [
+              20.48,
+              20.48,
+              20.48,
+              20.48,
+              20.48
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 12.29,
+          "graph_gbps": 95.9,
+          "graph_roofline_pct": 6.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 12.295,
+            "mean_us": 12.298,
+            "std_us": 0.016,
+            "iqr_us": 0.013,
+            "ci95_low_us": 12.287,
+            "ci95_high_us": 12.309,
+            "trial_medians_us": [
+              12.295,
+              12.292,
+              12.291,
+              12.321,
+              12.324,
+              12.269,
+              12.295,
+              12.3,
+              12.294,
+              12.3
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 332.6
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 272.38,
+          "cold_gbps": 4.3,
+          "cold_roofline_pct": 0.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 272.384,
+            "mean_us": 272.384,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 272.384,
+            "ci95_high_us": 272.384,
+            "trial_medians_us": [
+              272.384,
+              272.384,
+              272.384,
+              272.384,
+              272.384
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 588.1
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 22.53,
+          "cold_gbps": 52.4,
+          "cold_roofline_pct": 3.6,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 22.528,
+            "mean_us": 22.528,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 22.528,
+            "ci95_high_us": 22.528,
+            "trial_medians_us": [
+              22.528,
+              22.528,
+              22.528,
+              22.528,
+              22.528
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 12.3,
+          "graph_gbps": 95.9,
+          "graph_roofline_pct": 6.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 12.298,
+            "mean_us": 12.314,
+            "std_us": 0.026,
+            "iqr_us": 0.042,
+            "ci95_low_us": 12.295,
+            "ci95_high_us": 12.333,
+            "trial_medians_us": [
+              12.365,
+              12.342,
+              12.294,
+              12.295,
+              12.292,
+              12.333,
+              12.292,
+              12.332,
+              12.297,
+              12.298
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 332.1
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 24.58,
+          "cold_gbps": 170.7,
+          "cold_roofline_pct": 11.7,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 24.576,
+            "mean_us": 24.576,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 24.576,
+            "ci95_high_us": 24.576,
+            "trial_medians_us": [
+              24.576,
+              24.576,
+              24.576,
+              24.576,
+              24.576
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 12.3,
+          "graph_gbps": 341.1,
+          "graph_roofline_pct": 23.4,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 12.297,
+            "mean_us": 12.302,
+            "std_us": 0.016,
+            "iqr_us": 0.015,
+            "ci95_low_us": 12.29,
+            "ci95_high_us": 12.313,
+            "trial_medians_us": [
+              12.329,
+              12.294,
+              12.276,
+              12.302,
+              12.303,
+              12.294,
+              12.296,
+              12.295,
+              12.299,
+              12.329
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 588.1
+        }
+      }
+    },
+    {
+      "kind": "qsa_sparse",
+      "bsz": 1,
+      "sl": 262144,
+      "k_pad": 2080,
+      "k_valid": 2048,
+      "n_q_heads": 16,
+      "n_kv_heads": 2,
+      "head_dim": 256,
+      "gqa": 8,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "cold_us": 20.48,
+          "cold_gbps": 57.6,
+          "cold_roofline_pct": 4.0,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 20.48,
+            "mean_us": 20.48,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 20.48,
+            "ci95_high_us": 20.48,
+            "trial_medians_us": [
+              20.48,
+              20.48,
+              20.48,
+              20.48,
+              20.48
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 12.29,
+          "graph_gbps": 95.9,
+          "graph_roofline_pct": 6.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 12.295,
+            "mean_us": 12.301,
+            "std_us": 0.018,
+            "iqr_us": 0.014,
+            "ci95_low_us": 12.288,
+            "ci95_high_us": 12.314,
+            "trial_medians_us": [
+              12.345,
+              12.287,
+              12.292,
+              12.289,
+              12.296,
+              12.294,
+              12.289,
+              12.298,
+              12.296,
+              12.319
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 404.6
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 514.05,
+          "cold_gbps": 2.3,
+          "cold_roofline_pct": 0.2,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 514.048,
+            "mean_us": 513.946,
+            "std_us": 0.916,
+            "iqr_us": 1.28,
+            "ci95_low_us": 512.809,
+            "ci95_high_us": 515.083,
+            "trial_medians_us": [
+              514.048,
+              514.048,
+              514.048,
+              512.512,
+              515.072
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 916.1
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 22.53,
+          "cold_gbps": 52.4,
+          "cold_roofline_pct": 3.6,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 22.528,
+            "mean_us": 22.528,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 22.528,
+            "ci95_high_us": 22.528,
+            "trial_medians_us": [
+              22.528,
+              22.528,
+              22.528,
+              22.528,
+              22.528
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 12.32,
+          "graph_gbps": 95.8,
+          "graph_roofline_pct": 6.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 12.319,
+            "mean_us": 12.316,
+            "std_us": 0.023,
+            "iqr_us": 0.036,
+            "ci95_low_us": 12.3,
+            "ci95_high_us": 12.332,
+            "trial_medians_us": [
+              12.361,
+              12.299,
+              12.324,
+              12.291,
+              12.327,
+              12.292,
+              12.314,
+              12.329,
+              12.292,
+              12.329
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 404.1
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 24.58,
+          "cold_gbps": 170.7,
+          "cold_roofline_pct": 11.7,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 24.576,
+            "mean_us": 24.576,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 24.576,
+            "ci95_high_us": 24.576,
+            "trial_medians_us": [
+              24.576,
+              24.576,
+              24.576,
+              24.576,
+              24.576
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 12.29,
+          "graph_gbps": 341.2,
+          "graph_roofline_pct": 23.4,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 12.293,
+            "mean_us": 12.298,
+            "std_us": 0.018,
+            "iqr_us": 0.013,
+            "ci95_low_us": 12.286,
+            "ci95_high_us": 12.311,
+            "trial_medians_us": [
+              12.34,
+              12.28,
+              12.317,
+              12.292,
+              12.287,
+              12.294,
+              12.295,
+              12.289,
+              12.297,
+              12.292
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 916.1
+        }
+      }
+    },
+    {
+      "kind": "qsa_sparse",
+      "bsz": 4,
+      "sl": 65536,
+      "k_pad": 2080,
+      "k_valid": 2048,
+      "n_q_heads": 16,
+      "n_kv_heads": 2,
+      "head_dim": 256,
+      "gqa": 8,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "cold_us": 26.62,
+          "cold_gbps": 177.2,
+          "cold_roofline_pct": 12.2,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 26.624,
+            "mean_us": 26.624,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 26.624,
+            "ci95_high_us": 26.624,
+            "trial_medians_us": [
+              26.624,
+              26.624,
+              26.624,
+              26.624,
+              26.624
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 14.35,
+          "graph_gbps": 328.8,
+          "graph_roofline_pct": 22.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 14.353,
+            "mean_us": 14.359,
+            "std_us": 0.011,
+            "iqr_us": 0.019,
+            "ci95_low_us": 14.351,
+            "ci95_high_us": 14.366,
+            "trial_medians_us": [
+              14.379,
+              14.372,
+              14.37,
+              14.352,
+              14.351,
+              14.348,
+              14.353,
+              14.356,
+              14.353,
+              14.351
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 406.2
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 522.24,
+          "cold_gbps": 9.0,
+          "cold_roofline_pct": 0.6,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 522.24,
+            "mean_us": 522.435,
+            "std_us": 0.455,
+            "iqr_us": 0.52,
+            "ci95_low_us": 521.871,
+            "ci95_high_us": 523.0,
+            "trial_medians_us": [
+              522.24,
+              522.24,
+              523.248,
+              522.208,
+              522.24
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 924.2
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 30.72,
+          "cold_gbps": 153.6,
+          "cold_roofline_pct": 10.5,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 30.72,
+            "mean_us": 30.925,
+            "std_us": 0.458,
+            "iqr_us": 0.512,
+            "ci95_low_us": 30.356,
+            "ci95_high_us": 31.493,
+            "trial_medians_us": [
+              30.72,
+              30.72,
+              30.72,
+              30.72,
+              31.744
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 16.39,
+          "graph_gbps": 287.8,
+          "graph_roofline_pct": 19.8,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 16.394,
+            "mean_us": 16.402,
+            "std_us": 0.02,
+            "iqr_us": 0.036,
+            "ci95_low_us": 16.387,
+            "ci95_high_us": 16.416,
+            "trial_medians_us": [
+              16.44,
+              16.399,
+              16.408,
+              16.383,
+              16.387,
+              16.381,
+              16.424,
+              16.387,
+              16.388,
+              16.42
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 412.2
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 36.83,
+          "cold_gbps": 455.5,
+          "cold_roofline_pct": 31.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 36.832,
+            "mean_us": 36.832,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 36.832,
+            "ci95_high_us": 36.832,
+            "trial_medians_us": [
+              36.832,
+              36.832,
+              36.832,
+              36.832,
+              36.832
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 14.21,
+          "graph_gbps": 1180.5,
+          "graph_roofline_pct": 81.0,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 14.212,
+            "mean_us": 14.189,
+            "std_us": 0.066,
+            "iqr_us": 0.098,
+            "ci95_low_us": 14.142,
+            "ci95_high_us": 14.236,
+            "trial_medians_us": [
+              14.287,
+              14.136,
+              14.212,
+              14.241,
+              14.23,
+              14.067,
+              14.225,
+              14.212,
+              14.132,
+              14.146
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 924.2
+        }
+      }
+    },
+    {
+      "kind": "qsa_sparse",
+      "bsz": 4,
+      "sl": 131072,
+      "k_pad": 2080,
+      "k_valid": 2048,
+      "n_q_heads": 16,
+      "n_kv_heads": 2,
+      "head_dim": 256,
+      "gqa": 8,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "cold_us": 26.62,
+          "cold_gbps": 177.2,
+          "cold_roofline_pct": 12.2,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 26.624,
+            "mean_us": 26.624,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 26.624,
+            "ci95_high_us": 26.624,
+            "trial_medians_us": [
+              26.624,
+              26.624,
+              26.624,
+              26.624,
+              26.624
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 14.34,
+          "graph_gbps": 329.1,
+          "graph_roofline_pct": 22.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 14.338,
+            "mean_us": 14.347,
+            "std_us": 0.029,
+            "iqr_us": 0.009,
+            "ci95_low_us": 14.327,
+            "ci95_high_us": 14.368,
+            "trial_medians_us": [
+              14.427,
+              14.329,
+              14.355,
+              14.341,
+              14.337,
+              14.336,
+              14.338,
+              14.339,
+              14.334,
+              14.338
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 558.3
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 1009.14,
+          "cold_gbps": 4.7,
+          "cold_roofline_pct": 0.3,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 1009.136,
+            "mean_us": 1008.934,
+            "std_us": 0.578,
+            "iqr_us": 1.016,
+            "ci95_low_us": 1008.217,
+            "ci95_high_us": 1009.652,
+            "trial_medians_us": [
+              1008.128,
+              1009.648,
+              1008.624,
+              1009.136,
+              1009.136
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 1580.2
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 30.72,
+          "cold_gbps": 153.6,
+          "cold_roofline_pct": 10.5,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 30.72,
+            "mean_us": 31.13,
+            "std_us": 0.916,
+            "iqr_us": 1.024,
+            "ci95_low_us": 29.993,
+            "ci95_high_us": 32.267,
+            "trial_medians_us": [
+              30.72,
+              30.72,
+              30.72,
+              30.72,
+              32.768
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 16.39,
+          "graph_gbps": 287.9,
+          "graph_roofline_pct": 19.8,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 16.389,
+            "mean_us": 16.403,
+            "std_us": 0.028,
+            "iqr_us": 0.042,
+            "ci95_low_us": 16.383,
+            "ci95_high_us": 16.424,
+            "trial_medians_us": [
+              16.465,
+              16.435,
+              16.424,
+              16.384,
+              16.385,
+              16.392,
+              16.392,
+              16.385,
+              16.387,
+              16.387
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 556.2
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 34.82,
+          "cold_gbps": 481.9,
+          "cold_roofline_pct": 33.1,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 34.816,
+            "mean_us": 35.622,
+            "std_us": 1.104,
+            "iqr_us": 2.016,
+            "ci95_low_us": 34.252,
+            "ci95_high_us": 36.993,
+            "trial_medians_us": [
+              34.816,
+              34.816,
+              36.832,
+              36.832,
+              34.816
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 14.34,
+          "graph_gbps": 1169.8,
+          "graph_roofline_pct": 80.3,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 14.342,
+            "mean_us": 14.338,
+            "std_us": 0.017,
+            "iqr_us": 0.013,
+            "ci95_low_us": 14.326,
+            "ci95_high_us": 14.35,
+            "trial_medians_us": [
+              14.346,
+              14.323,
+              14.345,
+              14.335,
+              14.342,
+              14.336,
+              14.342,
+              14.3,
+              14.346,
+              14.362
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 1580.2
+        }
+      }
+    },
+    {
+      "kind": "qsa_sparse",
+      "bsz": 4,
+      "sl": 262144,
+      "k_pad": 2080,
+      "k_valid": 2048,
+      "n_q_heads": 16,
+      "n_kv_heads": 2,
+      "head_dim": 256,
+      "gqa": 8,
+      "baselines": {
+        "sm120_fused_nvfp4": {
+          "status": "ok",
+          "cold_us": 26.62,
+          "cold_gbps": 177.2,
+          "cold_roofline_pct": 12.2,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 26.624,
+            "mean_us": 26.624,
+            "std_us": 0.0,
+            "iqr_us": 0.0,
+            "ci95_low_us": 26.624,
+            "ci95_high_us": 26.624,
+            "trial_medians_us": [
+              26.624,
+              26.624,
+              26.624,
+              26.624,
+              26.624
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 14.35,
+          "graph_gbps": 328.9,
+          "graph_roofline_pct": 22.6,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 14.347,
+            "mean_us": 14.35,
+            "std_us": 0.014,
+            "iqr_us": 0.02,
+            "ci95_low_us": 14.34,
+            "ci95_high_us": 14.36,
+            "trial_medians_us": [
+              14.378,
+              14.356,
+              14.35,
+              14.337,
+              14.339,
+              14.366,
+              14.353,
+              14.34,
+              14.343,
+              14.336
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 846.3
+        },
+        "pr738_nvfp4_triton": {
+          "status": "ok",
+          "cold_us": 1969.14,
+          "cold_gbps": 2.4,
+          "cold_roofline_pct": 0.2,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 1969.136,
+            "mean_us": 1969.037,
+            "std_us": 0.434,
+            "iqr_us": 0.776,
+            "ci95_low_us": 1968.498,
+            "ci95_high_us": 1969.576,
+            "trial_medians_us": [
+              1969.136,
+              1969.136,
+              1968.624,
+              1968.624,
+              1969.664
+            ],
+            "iters_per_trial": 10
+          },
+          "peak_mib": 2892.2
+        },
+        "exl3_quant_q4": {
+          "status": "ok",
+          "cold_us": 32.74,
+          "cold_gbps": 144.1,
+          "cold_roofline_pct": 9.9,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 32.736,
+            "mean_us": 31.942,
+            "std_us": 1.116,
+            "iqr_us": 2.048,
+            "ci95_low_us": 30.557,
+            "ci95_high_us": 33.328,
+            "trial_medians_us": [
+              30.72,
+              30.72,
+              32.768,
+              32.768,
+              32.736
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 16.42,
+          "graph_gbps": 287.4,
+          "graph_roofline_pct": 19.7,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 16.417,
+            "mean_us": 16.42,
+            "std_us": 0.019,
+            "iqr_us": 0.04,
+            "ci95_low_us": 16.406,
+            "ci95_high_us": 16.434,
+            "trial_medians_us": [
+              16.447,
+              16.446,
+              16.436,
+              16.418,
+              16.399,
+              16.435,
+              16.415,
+              16.398,
+              16.399,
+              16.408
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 844.2
+        },
+        "exl3_fp16": {
+          "status": "ok",
+          "cold_us": 36.86,
+          "cold_gbps": 455.1,
+          "cold_roofline_pct": 31.2,
+          "cold": {
+            "n_trials": 5,
+            "median_us": 36.864,
+            "mean_us": 36.858,
+            "std_us": 0.014,
+            "iqr_us": 0.016,
+            "ci95_low_us": 36.84,
+            "ci95_high_us": 36.875,
+            "trial_medians_us": [
+              36.864,
+              36.832,
+              36.864,
+              36.864,
+              36.864
+            ],
+            "iters_per_trial": 25
+          },
+          "graph_us": 14.34,
+          "graph_gbps": 1170.3,
+          "graph_roofline_pct": 80.3,
+          "graph": {
+            "n_trials": 10,
+            "median_us": 14.336,
+            "mean_us": 14.338,
+            "std_us": 0.014,
+            "iqr_us": 0.011,
+            "ci95_low_us": 14.327,
+            "ci95_high_us": 14.348,
+            "trial_medians_us": [
+              14.371,
+              14.331,
+              14.332,
+              14.314,
+              14.342,
+              14.333,
+              14.333,
+              14.339,
+              14.339,
+              14.343
+            ],
+            "iters_per_trial": 50
+          },
+          "peak_mib": 2892.2
+        }
+      }
+    }
+  ]
+}
