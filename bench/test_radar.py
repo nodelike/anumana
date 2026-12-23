@@ -191,12 +191,12 @@ class TestHFQueryAndFiltering(unittest.TestCase):
                 params_b=35.0,
                 tags=["base_model:quantized:Qwen/Qwen4-35B-A3B"],
             ),
-            # Stage 5: gated / private / too small (<1.5B) / too huge (>200B) / missing model_type
+            # Stage 5: gated / private / too small (<1.5B) / too huge (>5T) / missing model_type
             make_hf_model("meta-llama/Llama-5-8B", params_b=8.0, gated="manual"),
             make_hf_model("google/Gemma-5-9B", params_b=9.0, gated=True),
             make_hf_model("google/Gemma-5-Auto", params_b=9.0, gated="auto"),
             make_hf_model("Qwen/Tiny-0.5B", params_b=0.5),
-            make_hf_model("Amazon-FMR/Ergo", params_b=1100.0, model_type="ergo", likes=2500, trending=9000),
+            make_hf_model("Amazon-FMR/Oversized-6T", params_b=6000.0, model_type="ergo", likes=2500, trending=9000),
             make_hf_model("Qwen/NoConfig-8B", params_b=8.0, model_type=""),
             # Stage 6: insufficient traction (watched org vs unknown org)
             make_hf_model("Qwen/LowTraction-8B", params_b=8.0, likes=12, trending=5),

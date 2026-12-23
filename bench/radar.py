@@ -4,7 +4,7 @@
 Monitors Hugging Face (text-generation + image-text-to-text + watched frontier orgs
 + DFlash/DSpark drafter indexes), OpenRouter, direct exllamav3 architecture registry,
 mlx-lm/omlx model support, upstream engine PR leaks (transformers, llama.cpp, mlx-lm,
-vllm, sglang, hyperflare-recipes), and optional ModelScope / Artificial Analysis v2 feeds.
+vllm, sglang, hyperflare-blackwell-recipes), and optional ModelScope / Artificial Analysis v2 feeds.
 """
 
 from __future__ import annotations
@@ -258,20 +258,33 @@ KNOWN_STD_TYPES = frozenset({
     "deepseek_v3",
 })
 
-SPECIAL_ARCH_CONFIG_KEYS = (
+LOOP_CONFIG_KEYS = (
     "num_loops",
     "loop_count",
+    "loop_cycles",
+    "loop_layers",
+    "num_recurrent_steps",
+    "recurrence_steps",
+    "num_recurrences",
+)
+
+SPECIAL_ARCH_CONFIG_KEYS = (
+    *LOOP_CONFIG_KEYS,
     "mtp_num_hidden_layers",
     "num_nextn_predict_layers",
     "dflash2",
 )
 
-LOOP_CONFIG_KEYS = ("num_loops", "loop_count")
+LOOP_ARCH_TOKEN_RE = re.compile(r"(?:^|[^a-z0-9])loop(?:$|[^a-z0-9])", re.IGNORECASE)
+LOOP_CAMEL_RE = re.compile(r"(?:^|_|(?<=[a-z0-9]))Loop(?:$|_|(?=[A-Z0-9]))")
 
 MIN_PARAMS = 1.5e9
-MAX_PARAMS = 200.0e9
+MAX_PARAMS = 5_000.0e9
+FRONTIER_SCALE_MIN_PARAMS = 200.0e9
 QUANTCLIFF_MAX_PARAMS = 70.0e9
 DRAFTER_MAX_PARAMS = 70.0e9
+WATCHED_ORG_STEALTH_FLIP_DAYS = 180
+UNWATCHED_ORG_STEALTH_FLIP_DAYS = 60
 
 # Pre-release upstream engine PR leak detection.
 UPSTREAM_PR_TITLE_ALLOW_RE = re.compile(
@@ -551,7 +564,11 @@ def omlx_supports_model(
                 return True
 
     if has_loop:
-        # Looped custom_code models (like Nanbeige4.3 num_loops=2) are NOT covered by legacy mlx-lm files.
+        # Dedicated loop-named architecture in mlx-lm (e.g. glm_loop.py) covers itself;
+        # non-loop model_types with num_loops/loop_cycles (like Nanbeige4.3 num_loops=2)
+        # are NOT covered by legacy mlx-lm files.
+        if "loop" in low and low in mlx_lows:
+            return True
         return f"{norm}loop" in patch_norms
 
     if custom_code and low not in mlx_lows:
@@ -640,6 +657,22 @@ def extract_special_arch_flags(full_config: dict[str, Any] | None) -> dict[str, 
     return flags
 
 
+def detect_has_loop(
+    model_type: str,
+    architectures: list[str] | None = None,
+    special_flags: dict[str, Any] | None = None,
+) -> bool:
+    """Detect Loop Transformer / recurrent-depth architectures from config flags, model_type, or class names."""
+    if special_flags and any(k in special_flags for k in LOOP_CONFIG_KEYS):
+        return True
+    if model_type and LOOP_ARCH_TOKEN_RE.search(model_type):
+        return True
+    for arch in architectures or []:
+        if isinstance(arch, str) and (LOOP_ARCH_TOKEN_RE.search(arch) or LOOP_CAMEL_RE.search(arch)):
+            return True
+    return False
+
+
 def is_gated_model(model: dict[str, Any]) -> bool:
     gated = model.get("gated")
     if gated is True:
@@ -678,15 +711,21 @@ def filter_hf_candidates(
             continue
         org, repo_name = repo_id.split("/", 1)
         org_low = org.lower()
+        is_watched = org_low in WATCHED_ORGS_LOWER
 
         # Stage 1: Age gate (createdAt within lookback, or stealth weight flip via lastModified + recent createdAt).
         created_dt = parse_iso_utc(m.get("createdAt"))
         modified_dt = parse_iso_utc(m.get("lastModified"))
         created_ok = created_dt is not None and created_dt >= cutoff_created
+        stealth_lookback_days = (
+            max(days * 2, WATCHED_ORG_STEALTH_FLIP_DAYS)
+            if is_watched
+            else max(days * 2, UNWATCHED_ORG_STEALTH_FLIP_DAYS)
+        )
         stealth_flip_ok = (
             modified_dt is not None
             and modified_dt >= cutoff_modified
-            and (created_dt is None or created_dt >= now - dt.timedelta(days=max(days * 2, 60)))
+            and (created_dt is None or created_dt >= now - dt.timedelta(days=stealth_lookback_days))
         )
         if not (created_ok or stealth_flip_ok):
             stats["stage1_age"] += 1
@@ -724,7 +763,7 @@ def filter_hf_candidates(
             stats["stage4_lineage"] += 1
             continue
 
-        # Stage 5: Checkpoint integrity, open weights (non-gated), and [1.5B, 200B] bounds.
+        # Stage 5: Checkpoint integrity, open weights (non-gated), and [1.5B, 5T] bounds.
         if is_gated_model(m) or m.get("private") is True:
             stats["stage5_checkpoint_bounds"] += 1
             continue
@@ -737,7 +776,6 @@ def filter_hf_candidates(
         # Stage 6: Two-tier traction gate.
         likes = int(m.get("likes") or 0)
         trending = float(m.get("trendingScore") or 0.0)
-        is_watched = org_low in WATCHED_ORGS_LOWER
         if is_watched:
             passed_traction = likes >= 100 or trending >= 40
         else:
@@ -966,12 +1004,13 @@ def evaluate_hf_action_tags(
     trending = float(model.get("trendingScore") or 0.0)
     max_ctx = extract_max_context(full_config)
     special_flags = extract_special_arch_flags(full_config)
-    has_loop = any(k in special_flags for k in LOOP_CONFIG_KEYS)
+    has_loop = detect_has_loop(model_type, architectures, special_flags)
 
     needs_engine_check = (
         custom_code
         or (model_type.lower() not in KNOWN_STD_TYPES)
         or bool(special_flags)
+        or has_loop
     )
 
     exl3_supported = exllamav3_supports_model(
@@ -996,6 +1035,9 @@ def evaluate_hf_action_tags(
             action_tags.append("ENGINE-PR:exllamav3")
         if omlx_checked and not omlx_supported and omlx_no_open_pr:
             action_tags.append("ENGINE-PR:omlx")
+
+    if params > FRONTIER_SCALE_MIN_PARAMS:
+        action_tags.append("FRONTIER-SCALE")
 
     quantcliff_priority = None
     if MIN_PARAMS <= params <= QUANTCLIFF_MAX_PARAMS:
@@ -1027,6 +1069,7 @@ def evaluate_hf_action_tags(
         "model_type": model_type,
         "architectures": architectures,
         "custom_code": custom_code,
+        "has_loop": has_loop,
         "special_flags": special_flags,
         "max_context": max_ctx,
         "exllamav3_supported": exl3_supported,
@@ -1225,7 +1268,7 @@ def collect_live_signals(
                 f'is:pr created:>={since_date} in:title ("[Model]" OR "Day-0" OR "Add new model" OR "Add model support")'
             )
             q_recipes = (
-                "repo:local-inference-lab/hyperflare-recipes "
+                "repo:local-inference-lab/hyperflare-blackwell-recipes "
                 f'is:pr created:>={since_date} in:title ("recipe" OR "Add new model" OR "Add model")'
             )
             futs[pool.submit(search_github_prs, q_primary, token=gh_token, per_page=30, timeout=timeout)] = "gh_leaks_primary"
@@ -1285,9 +1328,15 @@ def collect_live_signals(
             timeout=timeout,
         )] = "hf_dspark"
 
-        # HF Tier 0: Watched frontier orgs.
+        # HF Tier 0: Watched frontier orgs (both createdAt and lastModified to catch stealth public flips).
         for org in WATCHED_ORGS:
-            futs[pool.submit(_hf_list, {"author": org, "sort": "createdAt", "limit": 5})] = f"hf_org:{org}"
+            futs[pool.submit(_hf_list, {"author": org, "sort": "createdAt", "limit": 5})] = f"hf_org:created:{org}"
+            futs[pool.submit(_hf_list, {"author": org, "sort": "lastModified", "limit": 5})] = f"hf_org:modified:{org}"
+
+        hf_queries_attempted = sum(
+            1 for lbl in futs.values() if lbl.startswith(("hf_trend_", "hf_org:"))
+        )
+        hf_queries_succeeded = 0
 
         for fut in concurrent.futures.as_completed(futs):
             label = futs[fut]
@@ -1301,6 +1350,7 @@ def collect_live_signals(
                 continue
 
             if label.startswith("hf_trend_") or label.startswith("hf_org:"):
+                hf_queries_succeeded += 1
                 for item in res or []:
                     if isinstance(item, dict) and item.get("id"):
                         rid = str(item["id"])
@@ -1395,8 +1445,13 @@ def collect_live_signals(
                     tags_low = {str(t).lower() for t in (m.get("tags") or [])}
                     custom_code = "custom_code" in tags_low
                     special_flags = extract_special_arch_flags(full_cfg)
-                    has_loop = any(k in special_flags for k in LOOP_CONFIG_KEYS)
-                    needs_check = custom_code or (mtype.lower() not in KNOWN_STD_TYPES) or bool(special_flags)
+                    has_loop = detect_has_loop(mtype, archs, special_flags)
+                    needs_check = (
+                        custom_code
+                        or (mtype.lower() not in KNOWN_STD_TYPES)
+                        or bool(special_flags)
+                        or has_loop
+                    )
                     if not needs_check:
                         continue
                     if not exllamav3_supports_model(mtype, archs, exl3_tokens, has_loop=has_loop):
@@ -1449,14 +1504,18 @@ def collect_live_signals(
     )
 
     elapsed_s = round(time.monotonic() - t0, 2)
+    hf_fetch_failed = hf_queries_attempted > 0 and hf_queries_succeeded == 0
     return {
         "generated_utc": iso_utc(now),
         "elapsed_s": elapsed_s,
         "tier": 2 if (gh_token and aa_key) else (1 if gh_token else 0),
         "days": days,
+        "hf_fetch_failed": hf_fetch_failed,
         "funnel": funnel_stats,
         "counts": {
             "hf_candidates": len(hf_by_id),
+            "hf_queries_attempted": hf_queries_attempted,
+            "hf_queries_succeeded": hf_queries_succeeded,
             "hf_alerts": len(hf_alerts),
             "upstream_leak_alerts": len(pr_alerts),
             "exllamav3_arch_tokens": len(exl3_tokens),
@@ -1975,6 +2034,9 @@ def collect_fleet_compact_signals(
         elif include_engines and no_github:
             warnings.append("engine_releases_skipped:no_github")
 
+        hf_queries_attempted = sum(1 for lbl in futs.values() if lbl.startswith("hf_fleet_"))
+        hf_queries_succeeded = 0
+
         for fut in concurrent.futures.as_completed(futs):
             label = futs[fut]
             try:
@@ -1987,6 +2049,7 @@ def collect_fleet_compact_signals(
                 engine_releases.extend(rels)
                 warnings.extend(rel_warns)
             else:
+                hf_queries_succeeded += 1
                 for item in res or []:
                     if isinstance(item, dict) and item.get("id"):
                         rid = str(item["id"])
@@ -2002,16 +2065,20 @@ def collect_fleet_compact_signals(
     )
 
     elapsed_s = round(time.monotonic() - t0, 2)
+    hf_fetch_failed = hf_queries_attempted > 0 and hf_queries_succeeded == 0
     return {
         "generated_utc": iso_utc(now),
         "track": "fleet-compact",
         "elapsed_s": elapsed_s,
         "tier": 1 if gh_token else 0,
         "days": days,
+        "hf_fetch_failed": hf_fetch_failed,
         "tier_ceilings_gb": dict(FLEET_TIER_CEILINGS_GB),
         "funnel": funnel_stats,
         "counts": {
             "hf_candidates": len(hf_by_id),
+            "hf_queries_attempted": hf_queries_attempted,
+            "hf_queries_succeeded": hf_queries_succeeded,
             "fleet_candidates": len(candidates),
             "engine_releases": len(engine_releases),
         },
@@ -2164,6 +2231,20 @@ def render_plain(report: dict[str, Any], alerts: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def is_hf_total_failure(report: dict[str, Any]) -> bool:
+    """Return True when all Hugging Face fetch queries failed (e.g. offline/DNS outage)."""
+    if report.get("hf_fetch_failed") is True:
+        return True
+    counts = report.get("counts") if isinstance(report.get("counts"), dict) else {}
+    warnings = report.get("warnings") if isinstance(report.get("warnings"), list) else []
+    if counts.get("hf_candidates") == 0 and any(
+        isinstance(w, str) and w.startswith(("hf_trend_", "hf_org:", "hf_fleet_"))
+        for w in warnings
+    ):
+        return True
+    return False
+
+
 def render_trigger_check(state: dict[str, Any]) -> str:
     """Render deterministic, timestamp-free tail for Sikemux `trigger` `check` command.
 
@@ -2270,6 +2351,12 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     state = load_state(state_path)
+
+    if args.trigger_check and is_hf_total_failure(report):
+        # Offline / HF outage safety: do not mutate state or emit bogus diff noise.
+        print(render_trigger_check(state))
+        return 0
+
     all_alerts = report["alerts"]
     if args.limit is not None and args.limit >= 0 and args.track != "fleet-compact":
         all_alerts = all_alerts[: args.limit]
